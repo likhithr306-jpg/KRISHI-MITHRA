@@ -1,17 +1,19 @@
 const mongoose = require("mongoose");
 
 const connectDB = async () => {
+  const mongoUri = process.env.MONGO_URI;
+
+  if (!mongoUri) {
+    throw new Error("MONGO_URI is not configured");
+  }
+
   try {
-    if (!process.env.MONGO_URI) {
-      console.error("❌ ERROR: MONGO_URI is missing in .env file!");
-      return;
-    }
-    await mongoose.connect(process.env.MONGO_URI);
+    await mongoose.connect(mongoUri);
     console.log("✅ MongoDB Connected Successfully");
   } catch (err) {
     console.error("❌ MongoDB Connection Failed:");
     console.error(err.message);
-    // Don't exit immediately, let the server try to stay alive if possible
+    throw err;
   }
 };
 
