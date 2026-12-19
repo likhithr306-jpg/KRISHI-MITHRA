@@ -1,9 +1,9 @@
 const express = require("express");
 const router = express.Router();
-const axios = require("axios");
 
 const districtCoordinates = {
   Bengaluru: { lat: 12.9716, lon: 77.5946 },
+  "Bengaluru Rural": { lat: 13.2257, lon: 77.5750 },
   Udupi: { lat: 13.3409, lon: 74.7421 },
   "Dakshina Kannada": { lat: 12.9141, lon: 74.856 },
   Mysuru: { lat: 12.2958, lon: 76.6394 },
@@ -13,6 +13,75 @@ const districtCoordinates = {
   Raichur: { lat: 16.212, lon: 77.3439 },
   Kalaburagi: { lat: 17.3297, lon: 76.8343 },
 };
+
+const getCoordinates = (latValue, lonValue) => {
+  if (typeof latValue !== "string" || !latValue.trim()
+    || typeof lonValue !== "string" || !lonValue.trim()) return null;
+  const lat = Number(latValue);
+  const lon = Number(lonValue);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) return null;
+  if (!Number.isFinite(lon) || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+};
+
+const isNumberArray = (value) => Array.isArray(value)
+  && value.length > 0
+  && value.every((item) => Number.isFinite(item));
+
+router.get("/location/geo", async (req, res) => {
+  const { lat, lon } = req.query;
+  if (!getCoordinates(lat, lon)) {
+    return res.status(400).json({
+      error: "Valid latitude and longitude are required.",
+    });
+  }
+
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/reverse");
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("addressdetails", "1");
+    url.searchParams.set("zoom", "10");
+    url.searchParams.set("lat", String(Number(lat)));
+    url.searchParams.set("lon", String(Number(lon)));
+
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "KrishiMithra-ASIP-App/1.0",
+        "Accept-Language": "en",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      throw new Error(`Nominatim responded with HTTP ${response.status}`);
+    }
+
+    const result = await response.json();
+    const address = result.address || {};
+    const district = address.state_district
+      || address.county
+      || address.city_district
+      || address.city
+      || address.town
+      || address.village;
+    if (!district) {
+      throw new Error("Nominatim did not return a district for these coordinates");
+    }
+
+    return res.json({
+      district,
+      state: address.state || "",
+      lat: Number(lat),
+      lon: Number(lon),
+      source: "OpenStreetMap Nominatim",
+      fetchedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Reverse geocoding failed:", error.message);
+    return res.status(502).json({
+      error: "Unable to identify this location right now. Please try again shortly.",
+    });
+  }
+});
 
 // V2 - Real Marketplace Trends (Karnataka Market Index)
 const marketplaceTrends = {
@@ -85,16 +154,140 @@ const schemeData = [
 ];
 
 router.get("/weather", async (req, res) => {
-  let { lat, lon, district } = req.query;
-  if (!lat || !lon) {
-    const coords = districtCoordinates[district || "Udupi"];
-    lat = coords?.lat; lon = coords?.lon;
+  const { lat: latValue, lon: lonValue } = req.query;
+  const requestedDistrict = typeof req.query.district === "string"
+    ? req.query.district.trim()
+    : "";
+  let coordinates;
+  let district = requestedDistrict;
+
+  if (latValue !== undefined || lonValue !== undefined) {
+    coordinates = getCoordinates(latValue, lonValue);
+    if (!coordinates) {
+      return res.status(400).json({
+        error: "Provide both latitude and longitude within their valid ranges.",
+        isSimulated: false,
+        fetchedAt: new Date().toISOString(),
+      });
+    }
+    district = district || "Current location";
+  } else {
+    const matchedDistrict = Object.keys(districtCoordinates)
+      .find((name) => name.toLowerCase() === requestedDistrict.toLowerCase());
+    if (requestedDistrict && !matchedDistrict) {
+      return res.status(400).json({
+        error: "This district is not supported yet. Choose a Karnataka district or provide coordinates.",
+        isSimulated: false,
+        fetchedAt: new Date().toISOString(),
+      });
+    }
+    district = matchedDistrict || "Udupi";
+    coordinates = districtCoordinates[district];
   }
+
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto`;
-    const response = await axios.get(url);
-    res.json({ success: true, data: response.data });
-  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", String(coordinates.lat));
+    url.searchParams.set("longitude", String(coordinates.lon));
+    url.searchParams.set("current", "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m");
+    url.searchParams.set("hourly", "temperature_2m,precipitation_probability,precipitation");
+    url.searchParams.set("daily", "temperature_2m_min,temperature_2m_max,precipitation_probability_max,precipitation_sum");
+    url.searchParams.set("forecast_days", "7");
+    url.searchParams.set("timezone", "Asia/Kolkata");
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) {
+      throw new Error(`Open-Meteo responded with HTTP ${response.status}`);
+    }
+
+    const result = await response.json();
+    const current = result.current;
+    const hourly = result.hourly;
+    const daily = result.daily;
+    if (!current
+      || !hourly
+      || !daily
+      || !Array.isArray(hourly.time)
+      || !isNumberArray(hourly.temperature_2m)
+      || !isNumberArray(hourly.precipitation_probability)
+      || !isNumberArray(hourly.precipitation)
+      || !hourly.time.every((time) => typeof time === "string")
+      || hourly.time.length !== hourly.temperature_2m.length
+      || hourly.time.length !== hourly.precipitation_probability.length
+      || hourly.time.length !== hourly.precipitation.length
+      || !Array.isArray(daily.time)
+      || !isNumberArray(daily.temperature_2m_min)
+      || !isNumberArray(daily.temperature_2m_max)
+      || !isNumberArray(daily.precipitation_probability_max)
+      || !isNumberArray(daily.precipitation_sum)
+      || !daily.time.every((time) => typeof time === "string")
+      || daily.time.length !== daily.temperature_2m_min.length
+      || daily.time.length !== daily.temperature_2m_max.length
+      || daily.time.length !== daily.precipitation_probability_max.length
+      || daily.time.length !== daily.precipitation_sum.length
+      || !Number.isFinite(current.temperature_2m)
+      || !Number.isFinite(current.relative_humidity_2m)
+      || !Number.isFinite(current.precipitation)
+      || !Number.isFinite(current.wind_speed_10m)) {
+      throw new Error("Open-Meteo returned an incomplete weather response");
+    }
+
+    const currentHourIndex = hourly.time.findIndex((time) => time >= current.time);
+    const firstForecastHour = currentHourIndex >= 0
+      ? currentHourIndex
+      : Math.max(0, hourly.time.length - 12);
+    const hourlyForecast = hourly.time.slice(firstForecastHour, firstForecastHour + 12)
+      .map((time, index) => {
+        const sourceIndex = firstForecastHour + index;
+        return {
+          time,
+          temperature: hourly.temperature_2m[sourceIndex],
+          precipitationProbability: hourly.precipitation_probability[sourceIndex],
+          precipitation: hourly.precipitation[sourceIndex],
+        };
+      });
+    const dailyForecast = daily.time.map((date, index) => ({
+      date,
+      minTemperature: daily.temperature_2m_min[index],
+      maxTemperature: daily.temperature_2m_max[index],
+      precipitationProbability: daily.precipitation_probability_max[index],
+      precipitation: daily.precipitation_sum[index],
+    }));
+
+    return res.json({
+      district,
+      lat: coordinates.lat,
+      lon: coordinates.lon,
+      source: "Open-Meteo Weather API",
+      isSimulated: false,
+      fetchedAt: new Date().toISOString(),
+      units: {
+        temperature: "°C",
+        humidity: "%",
+        rainfall: "mm",
+        windSpeed: "km/h",
+        rainProbability: "%",
+      },
+      current: {
+        temperature: current.temperature_2m,
+        humidity: current.relative_humidity_2m,
+        windSpeed: current.wind_speed_10m,
+        precipitation: current.precipitation,
+        precipitationProbability: hourlyForecast[0]?.precipitationProbability ?? null,
+        minTemperature: dailyForecast[0]?.minTemperature ?? null,
+        maxTemperature: dailyForecast[0]?.maxTemperature ?? null,
+      },
+      hourly: hourlyForecast,
+      daily: dailyForecast,
+    });
+  } catch (error) {
+    console.error("Live weather request failed:", error.message);
+    return res.status(503).json({
+      error: "Live weather data is currently unavailable. Please try again shortly.",
+      isSimulated: false,
+      fetchedAt: new Date().toISOString(),
+    });
+  }
 });
 
 router.get("/marketplace", (req, res) => res.json({ success: true, data: marketplaceData, trends: marketplaceTrends }));

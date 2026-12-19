@@ -6,6 +6,256 @@ const API_BASE_URL = window.location.hostname === "localhost" || window.location
   ? "http://localhost:5000/api"
   : "https://krishi-mithra.onrender.com/api";
 
+const WEATHER_CACHE_KEY = "krishiMithra.weatherCache.v1";
+const WEATHER_CACHE_MAX_AGE = 3 * 60 * 60 * 1000;
+
+const weatherLabels = {
+  English: {
+    guestDemo: "Continue as Guest / Demo",
+    weather: "Live Weather",
+    loading: "Loading live weather…",
+    location: "Location",
+    date: "Date",
+    lastUpdated: "Last updated",
+    currentTemperature: "Current temperature",
+    minMaxTemperature: "Today's min–max",
+    rainProbability: "Rainfall probability",
+    expectedRainfall: "Expected rainfall today",
+    humidity: "Relative humidity",
+    windSpeed: "Wind speed",
+    next12Hours: "Next 12 hours",
+    sevenDay: "7-day forecast",
+    today: "Today",
+    tomorrow: "Tomorrow",
+    refresh: "Refresh",
+    refreshing: "Refreshing…",
+    detectLocation: "Use my location",
+    detectingLocation: "Detecting location…",
+    live: "Live · Open-Meteo Weather API",
+    cached: "Cached data from",
+    cachedEnd: "Tap Refresh to update.",
+    unavailable: "Live weather is unavailable right now. Check your connection and try again.",
+    retry: "Retry",
+    locationPermissionDenied: "Location permission was denied. Allow location access in your browser and try again.",
+    geolocationUnavailable: "Location detection is not available in this browser.",
+    locationTimedOut: "Location detection took too long. Please try again.",
+    locationProviderError: "We couldn't identify your location right now. Please try again.",
+    locationDetected: "Weather location updated to",
+    back: "Back to Dashboard",
+    rainfall: "Rain",
+  },
+  Kannada: {
+    guestDemo: "ಅತಿಥಿಯಾಗಿ ಮುಂದುವರಿಯಿರಿ / ಡೆಮೊ",
+    weather: "ಪ್ರಸ್ತುತ ಹವಾಮಾನ",
+    loading: "ನೇರ ಹವಾಮಾನ ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+    location: "ಸ್ಥಳ",
+    date: "ದಿನಾಂಕ",
+    lastUpdated: "ಕೊನೆಯ ನವೀಕರಣ",
+    currentTemperature: "ಪ್ರಸ್ತುತ ತಾಪಮಾನ",
+    minMaxTemperature: "ಇಂದಿನ ಕನಿಷ್ಠ–ಗರಿಷ್ಠ",
+    rainProbability: "ಮಳೆಯ ಸಾಧ್ಯತೆ",
+    expectedRainfall: "ಇಂದಿನ ನಿರೀಕ್ಷಿತ ಮಳೆ",
+    humidity: "ಸಾಪೇಕ್ಷ ಆರ್ದ್ರತೆ",
+    windSpeed: "ಗಾಳಿಯ ವೇಗ",
+    next12Hours: "ಮುಂದಿನ 12 ಗಂಟೆಗಳು",
+    sevenDay: "7 ದಿನಗಳ ಮುನ್ಸೂಚನೆ",
+    today: "ಇಂದು",
+    tomorrow: "ನಾಳೆ",
+    refresh: "ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ",
+    refreshing: "ನವೀಕರಿಸಲಾಗುತ್ತಿದೆ…",
+    detectLocation: "ನನ್ನ ಸ್ಥಳ ಬಳಸಿ",
+    detectingLocation: "ಸ್ಥಳ ಪತ್ತೆಹಚ್ಚಲಾಗುತ್ತಿದೆ…",
+    live: "ನೇರ · Open-Meteo ಹವಾಮಾನ API",
+    cached: "ಸಂಗ್ರಹಿತ ಮಾಹಿತಿ",
+    cachedEnd: "ನವೀಕರಿಸಲು ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ.",
+    unavailable: "ನೇರ ಹವಾಮಾನ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    retry: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
+    locationPermissionDenied: "ಸ್ಥಳ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    geolocationUnavailable: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಸ್ಥಳ ಪತ್ತೆ ಲಭ್ಯವಿಲ್ಲ.",
+    locationTimedOut: "ಸ್ಥಳ ಪತ್ತೆಗೆ ಹೆಚ್ಚು ಸಮಯವಾಯಿತು. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    locationProviderError: "ಈಗ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಗುರುತಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    locationDetected: "ಹವಾಮಾನ ಸ್ಥಳ ನವೀಕರಿಸಲಾಗಿದೆ:",
+    back: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ",
+    rainfall: "ಮಳೆ",
+  },
+  Hindi: {
+    guestDemo: "अतिथि के रूप में जारी रखें / डेमो",
+    weather: "लाइव मौसम",
+    loading: "लाइव मौसम लोड हो रहा है…",
+    location: "स्थान",
+    date: "तारीख",
+    lastUpdated: "अंतिम अपडेट",
+    currentTemperature: "वर्तमान तापमान",
+    minMaxTemperature: "आज का न्यूनतम–अधिकतम",
+    rainProbability: "वर्षा की संभावना",
+    expectedRainfall: "आज की संभावित वर्षा",
+    humidity: "सापेक्ष आर्द्रता",
+    windSpeed: "हवा की गति",
+    next12Hours: "अगले 12 घंटे",
+    sevenDay: "7-दिन का पूर्वानुमान",
+    today: "आज",
+    tomorrow: "कल",
+    refresh: "रीफ़्रेश करें",
+    refreshing: "रीफ़्रेश हो रहा है…",
+    detectLocation: "मेरी लोकेशन इस्तेमाल करें",
+    detectingLocation: "लोकेशन पता की जा रही है…",
+    live: "लाइव · Open-Meteo Weather API",
+    cached: "कैश किया गया डेटा",
+    cachedEnd: "अपडेट करने के लिए रीफ़्रेश करें।",
+    unavailable: "लाइव मौसम अभी उपलब्ध नहीं है। कनेक्शन जाँचकर फिर कोशिश करें।",
+    retry: "फिर कोशिश करें",
+    locationPermissionDenied: "लोकेशन अनुमति अस्वीकार की गई। ब्राउज़र में अनुमति देकर फिर कोशिश करें।",
+    geolocationUnavailable: "इस ब्राउज़र में लोकेशन पहचान उपलब्ध नहीं है।",
+    locationTimedOut: "लोकेशन पहचान में समय लगा। कृपया फिर कोशिश करें।",
+    locationProviderError: "अभी आपकी लोकेशन नहीं पहचान सके। कृपया फिर कोशिश करें।",
+    locationDetected: "मौसम लोकेशन अपडेट हुई:",
+    back: "डैशबोर्ड पर वापस जाएँ",
+    rainfall: "बारिश",
+  },
+  Telugu: {
+    guestDemo: "అతిథిగా కొనసాగించండి / డెమో",
+    weather: "ప్రత్యక్ష వాతావరణం",
+    loading: "ప్రత్యక్ష వాతావరణం లోడ్ అవుతోంది…",
+    location: "ప్రదేశం",
+    date: "తేదీ",
+    lastUpdated: "చివరిగా నవీకరించబడింది",
+    currentTemperature: "ప్రస్తుత ఉష్ణోగ్రత",
+    minMaxTemperature: "ఈరోజు కనిష్ఠ–గరిష్ఠం",
+    rainProbability: "వర్షం పడే అవకాశం",
+    expectedRainfall: "ఈరోజు అంచనా వర్షపాతం",
+    humidity: "సాపేక్ష ఆర్ద్రత",
+    windSpeed: "గాలి వేగం",
+    next12Hours: "తదుపరి 12 గంటలు",
+    sevenDay: "7 రోజుల అంచనా",
+    today: "ఈరోజు",
+    tomorrow: "రేపు",
+    refresh: "రిఫ్రెష్ చేయండి",
+    refreshing: "రిఫ్రెష్ అవుతోంది…",
+    detectLocation: "నా స్థానాన్ని ఉపయోగించండి",
+    detectingLocation: "స్థానాన్ని గుర్తిస్తోంది…",
+    live: "ప్రత్యక్షం · Open-Meteo Weather API",
+    cached: "క్యాష్ చేసిన డేటా",
+    cachedEnd: "నవీకరించడానికి రిఫ్రెష్ చేయండి.",
+    unavailable: "ప్రత్యక్ష వాతావరణం ఇప్పుడు అందుబాటులో లేదు. కనెక్షన్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
+    retry: "మళ్లీ ప్రయత్నించండి",
+    locationPermissionDenied: "స్థాన అనుమతి నిరాకరించబడింది. బ్రౌజర్‌లో అనుమతించి మళ్లీ ప్రయత్నించండి.",
+    geolocationUnavailable: "ఈ బ్రౌజర్‌లో స్థాన గుర్తింపు అందుబాటులో లేదు.",
+    locationTimedOut: "స్థాన గుర్తింపుకు ఎక్కువ సమయం పట్టింది. మళ్లీ ప్రయత్నించండి.",
+    locationProviderError: "ఇప్పుడు మీ స్థానాన్ని గుర్తించలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
+    locationDetected: "వాతావరణ స్థానం నవీకరించబడింది:",
+    back: "డాష్‌బోర్డ్‌కు తిరిగి వెళ్ళండి",
+    rainfall: "వర్షం",
+  },
+  Tamil: {
+    guestDemo: "விருந்தினராகத் தொடரவும் / டெமோ",
+    weather: "நேரலை வானிலை",
+    loading: "நேரலை வானிலை ஏற்றப்படுகிறது…",
+    location: "இடம்",
+    date: "தேதி",
+    lastUpdated: "கடைசியாகப் புதுப்பிக்கப்பட்டது",
+    currentTemperature: "தற்போதைய வெப்பநிலை",
+    minMaxTemperature: "இன்றைய குறைந்தபட்ச–அதிகபட்சம்",
+    rainProbability: "மழை வாய்ப்பு",
+    expectedRainfall: "இன்றைய எதிர்பார்க்கப்படும் மழை",
+    humidity: "ஒப்பீட்டு ஈரப்பதம்",
+    windSpeed: "காற்றின் வேகம்",
+    next12Hours: "அடுத்த 12 மணி நேரம்",
+    sevenDay: "7 நாள் முன்னறிவிப்பு",
+    today: "இன்று",
+    tomorrow: "நாளை",
+    refresh: "புதுப்பிக்கவும்",
+    refreshing: "புதுப்பிக்கப்படுகிறது…",
+    detectLocation: "எனது இருப்பிடத்தைப் பயன்படுத்து",
+    detectingLocation: "இருப்பிடம் கண்டறியப்படுகிறது…",
+    live: "நேரலை · Open-Meteo Weather API",
+    cached: "சேமித்த தரவு",
+    cachedEnd: "புதுப்பிக்க Refresh-ஐத் தட்டவும்.",
+    unavailable: "நேரலை வானிலை இப்போது கிடைக்கவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
+    retry: "மீண்டும் முயற்சிக்கவும்",
+    locationPermissionDenied: "இருப்பிட அனுமதி மறுக்கப்பட்டது. உலாவியில் அனுமதித்து மீண்டும் முயற்சிக்கவும்.",
+    geolocationUnavailable: "இந்த உலாவியில் இருப்பிடக் கண்டறிதல் கிடைக்கவில்லை.",
+    locationTimedOut: "இருப்பிடத்தைக் கண்டறிய நேரம் முடிந்தது. மீண்டும் முயற்சிக்கவும்.",
+    locationProviderError: "இப்போது உங்கள் இருப்பிடத்தை அடையாளம் காண முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
+    locationDetected: "வானிலை இருப்பிடம் புதுப்பிக்கப்பட்டது:",
+    back: "டாஷ்போர்டுக்குத் திரும்பு",
+    rainfall: "மழை",
+  },
+  Malayalam: {
+    guestDemo: "അതിഥിയായി തുടരുക / ഡെമോ",
+    weather: "തത്സമയ കാലാവസ്ഥ",
+    loading: "തത്സമയ കാലാവസ്ഥ ലോഡ് ചെയ്യുന്നു…",
+    location: "സ്ഥലം",
+    date: "തീയതി",
+    lastUpdated: "അവസാനം പുതുക്കിയത്",
+    currentTemperature: "നിലവിലെ താപനില",
+    minMaxTemperature: "ഇന്നത്തെ കുറഞ്ഞത്–കൂടിയത്",
+    rainProbability: "മഴയ്ക്കുള്ള സാധ്യത",
+    expectedRainfall: "ഇന്നത്തെ പ്രതീക്ഷിക്കുന്ന മഴ",
+    humidity: "ആപേക്ഷിക ആർദ്രത",
+    windSpeed: "കാറ്റിന്റെ വേഗത",
+    next12Hours: "അടുത്ത 12 മണിക്കൂർ",
+    sevenDay: "7 ദിവസത്തെ പ്രവചനം",
+    today: "ഇന്ന്",
+    tomorrow: "നാളെ",
+    refresh: "പുതുക്കുക",
+    refreshing: "പുതുക്കുന്നു…",
+    detectLocation: "എന്റെ സ്ഥലം ഉപയോഗിക്കുക",
+    detectingLocation: "സ്ഥലം കണ്ടെത്തുന്നു…",
+    live: "തത്സമയം · Open-Meteo Weather API",
+    cached: "കാഷെ ചെയ്ത ഡാറ്റ",
+    cachedEnd: "പുതുക്കാൻ Refresh അമർത്തുക.",
+    unavailable: "തത്സമയ കാലാവസ്ഥ ഇപ്പോൾ ലഭ്യമല്ല. കണക്ഷൻ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.",
+    retry: "വീണ്ടും ശ്രമിക്കുക",
+    locationPermissionDenied: "ലൊക്കേഷൻ അനുമതി നിരസിച്ചു. ബ്രൗസറിൽ അനുമതി നൽകി വീണ്ടും ശ്രമിക്കുക.",
+    geolocationUnavailable: "ഈ ബ്രൗസറിൽ ലൊക്കേഷൻ കണ്ടെത്തൽ ലഭ്യമല്ല.",
+    locationTimedOut: "ലൊക്കേഷൻ കണ്ടെത്താൻ കൂടുതൽ സമയം എടുത്തു. വീണ്ടും ശ്രമിക്കുക.",
+    locationProviderError: "ഇപ്പോൾ നിങ്ങളുടെ സ്ഥലം തിരിച്ചറിയാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.",
+    locationDetected: "കാലാവസ്ഥാ സ്ഥലം പുതുക്കി:",
+    back: "ഡാഷ്ബോർഡിലേക്ക് മടങ്ങുക",
+    rainfall: "മഴ",
+  },
+};
+
+const isValidWeatherPayload = (value) => value
+  && value.source === "Open-Meteo Weather API"
+  && value.isSimulated === false
+  && Number.isFinite(value.lat)
+  && Number.isFinite(value.lon)
+  && typeof value.district === "string"
+  && !Number.isNaN(Date.parse(value.fetchedAt))
+  && value.current
+  && Number.isFinite(value.current.temperature)
+  && Number.isFinite(value.current.minTemperature)
+  && Number.isFinite(value.current.maxTemperature)
+  && Number.isFinite(value.current.humidity)
+  && Number.isFinite(value.current.windSpeed)
+  && Number.isFinite(value.current.precipitation)
+  && Number.isFinite(value.current.precipitationProbability)
+  && Array.isArray(value.hourly)
+  && value.hourly.length > 0
+  && value.hourly.every((hour) => hour && typeof hour.time === "string"
+    && Number.isFinite(hour.temperature)
+    && Number.isFinite(hour.precipitationProbability)
+    && Number.isFinite(hour.precipitation))
+  && Array.isArray(value.daily)
+  && value.daily.length === 7
+  && value.daily.every((day) => day && typeof day.date === "string"
+    && Number.isFinite(day.minTemperature)
+    && Number.isFinite(day.maxTemperature)
+    && Number.isFinite(day.precipitationProbability)
+    && Number.isFinite(day.precipitation));
+
+const formatWeatherTimestamp = (value, locale = "en-IN") => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(locale, {
+        timeZone: "Asia/Kolkata",
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
+};
+
 const locationData = {
   "Udupi": ["Udupi", "Brahmavara", "Kapu", "Kundapura", "Byndoor", "Karkala", "Hebri"],
   "Mysuru": ["Mysuru", "Hunsur", "Nanjangud", "T.Narasipura", "K.R.Nagara", "Piriyapatna", "Saragur"],
@@ -91,6 +341,7 @@ const cropCategories = {
 
 function App() {
   const [loggedIn, setLoggedIn] = useState(false);
+  const [guestMode, setGuestMode] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [farmerName, setFarmerName] = useState("");
   const [phone, setPhone] = useState("");
@@ -151,6 +402,16 @@ function App() {
   };
 
   const t = translations[language] || translations.English;
+  const wt = weatherLabels[language] || weatherLabels.English;
+  const weatherLocales = {
+    English: "en-IN",
+    Kannada: "kn-IN",
+    Hindi: "hi-IN",
+    Telugu: "te-IN",
+    Tamil: "ta-IN",
+    Malayalam: "ml-IN",
+  };
+  const weatherLocale = weatherLocales[language] || "en-IN";
 
   useEffect(() => {
     const root = document.documentElement;
@@ -178,7 +439,14 @@ function App() {
 
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState([]);
+  const [hourlyForecast, setHourlyForecast] = useState([]);
+  const [weatherData, setWeatherData] = useState(null);
+  const [weatherRequestKey, setWeatherRequestKey] = useState("");
   const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherStatus, setWeatherStatus] = useState("idle");
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [locationMessage, setLocationMessage] = useState("");
   const [schemeData, setSchemeData] = useState([]);
   const [marketplaceData, setMarketplaceData] = useState([]);
   const [marketTrends, setMarketTrends] = useState(null);
@@ -336,6 +604,7 @@ function App() {
   }, [loggedIn, district, userLocation]);
 
   async function fetchJournal() {
+    if (guestMode) return;
     try {
       const res = await fetch(`${API_BASE_URL}/user/journal/${phone}`);
       const data = await res.json();
@@ -345,6 +614,22 @@ function App() {
 
   async function addJournalEntry() {
     if (!journalActivity) return alert("Please enter an activity");
+    if (guestMode) {
+      setJournalEntries((entries) => [{
+        _id: `demo-${Date.now()}`,
+        date: new Date().toISOString(),
+        activity: journalActivity,
+        category: journalCategory,
+        amount: Number(journalAmount) || 0,
+        notes: journalNotes,
+      }, ...entries]);
+      setJournalActivity("");
+      setJournalAmount("");
+      setJournalNotes("");
+      alert("Entry saved for this demo session only.");
+      return;
+    }
+
     try {
       const res = await fetch(`${API_BASE_URL}/user/journal`, {
         method: "POST",
@@ -403,16 +688,168 @@ function App() {
     ]
   };
 
-  async function fetchWeather() {
+  function getWeatherRequestKey(targetDistrict, coordinates) {
+    if (coordinates) {
+      return `coordinates:${coordinates.lat.toFixed(3)},${coordinates.lon.toFixed(3)}`;
+    }
+    return `district:${targetDistrict.toLowerCase()}`;
+  }
+
+  function applyWeatherData(data, requestKey) {
+    setWeatherData(data);
+    setWeatherRequestKey(requestKey);
+    setWeather({
+      ...data.current,
+      temperature_2m: data.current.temperature,
+      relative_humidity_2m: data.current.humidity,
+      wind_speed_10m: data.current.windSpeed,
+    });
+    setHourlyForecast(data.hourly);
+    setForecast(data.daily);
+  }
+
+  function readWeatherCache(requestKey) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || "null");
+      if (cached?.requestKey === requestKey && isValidWeatherPayload(cached.data)) {
+        return cached.data;
+      }
+    } catch (error) {
+      console.warn("Unable to read cached weather data:", error.message);
+    }
+    return null;
+  }
+
+  async function fetchWeather(location = {}) {
+    const targetDistrict = location.district || district;
+    const coordinates = Number.isFinite(location.lat) && Number.isFinite(location.lon)
+      ? { lat: location.lat, lon: location.lon }
+      : userLocation;
+    const requestKey = getWeatherRequestKey(targetDistrict, coordinates);
+    const cachedData = readWeatherCache(requestKey);
+    const inMemoryData = weatherRequestKey === requestKey && isValidWeatherPayload(weatherData)
+      ? weatherData
+      : null;
+
+    if (cachedData) {
+      applyWeatherData(cachedData, requestKey);
+      setWeatherStatus("cached");
+    } else if (inMemoryData) {
+      setWeatherStatus("cached");
+    } else if (weatherRequestKey !== requestKey) {
+      setWeatherData(null);
+      setWeather(null);
+      setHourlyForecast([]);
+      setForecast([]);
+      setWeatherStatus("loading");
+    }
+
     setWeatherLoading(true);
     try {
-      let url = `${API_BASE_URL}/features/weather?district=${district}`;
-      if (userLocation) url += `&lat=${userLocation.lat}&lon=${userLocation.lon}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.success) { setWeather(data.data.current); setForecast(data.data.daily.time.map((t, i) => ({ date: t, max: data.data.daily.temperature_2m_max[i], rain: data.data.daily.precipitation_probability_max[i] }))); }
-    } catch (e) {}
-    setWeatherLoading(false);
+      const url = new URL(`${API_BASE_URL}/features/weather`);
+      url.searchParams.set("district", targetDistrict);
+      if (coordinates) {
+        url.searchParams.set("lat", String(coordinates.lat));
+        url.searchParams.set("lon", String(coordinates.lon));
+      }
+
+      const response = await fetch(url);
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error(wt.unavailable);
+      }
+      if (!response.ok) {
+        throw new Error(data?.error || wt.unavailable);
+      }
+      if (!isValidWeatherPayload(data)) {
+        throw new Error(wt.unavailable);
+      }
+
+      applyWeatherData(data, requestKey);
+      try {
+        localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ requestKey, data }));
+      } catch (error) {
+        console.warn("Unable to cache live weather data:", error.message);
+      }
+      setWeatherStatus(Date.now() - Date.parse(data.fetchedAt) > WEATHER_CACHE_MAX_AGE
+        ? "cached"
+        : "live");
+    } catch {
+      const fallbackData = cachedData || inMemoryData;
+      if (fallbackData) {
+        applyWeatherData(fallbackData, requestKey);
+        setWeatherStatus("cached");
+      } else {
+        setWeatherData(null);
+        setWeather(null);
+        setHourlyForecast([]);
+        setForecast([]);
+        setWeatherStatus("unavailable");
+      }
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
+
+  function detectWeatherLocation() {
+    setLocationError("");
+    setLocationMessage("");
+    if (!navigator.geolocation) {
+      setLocationError(wt.geolocationUnavailable);
+      return;
+    }
+
+    setLocationLoading(true);
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const { latitude: lat, longitude: lon } = position.coords;
+      try {
+        const url = new URL(`${API_BASE_URL}/features/location/geo`);
+        url.searchParams.set("lat", String(lat));
+        url.searchParams.set("lon", String(lon));
+        const response = await fetch(url);
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          throw new Error(wt.locationProviderError);
+        }
+        if (!response.ok
+          || typeof data?.district !== "string"
+          || !data.district
+          || typeof data?.state !== "string"
+          || data.source !== "OpenStreetMap Nominatim") {
+          throw new Error(data?.error || wt.locationProviderError);
+        }
+
+        const detectedDistrict = data.district;
+        setUserLocation({ lat, lon });
+        setDistrict(detectedDistrict);
+        setDetectedPlace(detectedDistrict);
+        setLocationMessage(`${wt.locationDetected} ${detectedDistrict}${data.state ? `, ${data.state}` : ""}`);
+        if (!loggedIn) {
+          fetchWeather({ lat, lon, district: detectedDistrict });
+        }
+      } catch {
+        setLocationError(wt.locationProviderError);
+      } finally {
+        setLocationLoading(false);
+      }
+    }, (error) => {
+      if (error.code === 1) {
+        setLocationError(wt.locationPermissionDenied);
+      } else if (error.code === 3) {
+        setLocationError(wt.locationTimedOut);
+      } else {
+        setLocationError(wt.locationProviderError);
+      }
+      setLocationLoading(false);
+    }, {
+      enableHighAccuracy: false,
+      timeout: 10000,
+      maximumAge: 300000,
+    });
   }
 
   async function fetchMarketplace() {
@@ -440,6 +877,7 @@ function App() {
   }
 
   async function syncProgress(crop, stage, tasks) {
+    if (guestMode) return;
     if (!loggedIn || !phone) return;
     try {
       await fetch(`${API_BASE_URL}/user/update-progress`, {
@@ -458,13 +896,16 @@ function App() {
       try {
         const res = await fetch(`${API_BASE_URL}/features/location/geo?lat=${lat}&lon=${lon}`);
         const data = await res.json();
-        if (data.success) {
-          const addr = data.data.address || {};
-          setDistrict(addr.county || addr.state_district || "Udupi");
-          setDetectedPlace(data.data.displayName);
-          alert(`📍 Location Detected: ${addr.village || addr.town || addr.city}`);
+        if (res.ok && typeof data.district === "string" && data.district) {
+          setDistrict(data.district);
+          setDetectedPlace(data.district);
+          alert(`📍 Location Detected: ${data.district}`);
+        } else {
+          alert(data.error || "Unable to identify this location right now. Please try again.");
         }
-      } catch (e) {}
+      } catch {
+        alert("Unable to identify this location right now. Please try again.");
+      }
     });
   }
 
@@ -578,7 +1019,7 @@ function App() {
       else if (input.includes("ragi")) reply = "Ragi (Finger Millet) is highly nutritious and drought-resistant. It's the staple of South Karnataka. Best sown in July-August. Prices are currently peak!";
       else if (input.includes("tomato")) reply = "Tomatoes need well-drained soil and regular monitoring for pests like leaf miners. Prices fluctuate often, check the 'Market' section for live trends.";
       else if (input.includes("banana")) reply = "Bananas are year-round crops. Ensure high potassium in soil. Watch out for 'Bunchy Top' virus. Market demand is currently stable.";
-      else if (input.includes("weather") || input.includes("rain")) reply = `Currently in ${district}, the temperature is ${weather?.temperature_2m || '25'}°C. Always check the '7-Day Outlook' before applying fertilizers!`;
+      else if (input.includes("weather") || input.includes("rain")) reply = `Currently in ${district}, the temperature is ${weather?.temperature_2m ?? '--'}°C. Always check the '7-Day Outlook' before applying fertilizers!`;
       else if (input.includes("market") || input.includes("price")) reply = "The Market Index shows a 12% rise in demand for organic pulses. Ragi and Paddy are the top-selling crops this week. Check the analytics graph for details.";
       else if (input.includes("soil") || input.includes("npk")) reply = `Based on your profile, you have ${soilType}. You should maintain an Organic Matter level above 4.5% for the best yield. See the 'Soil Lab' for your full report.`;
       else if (input.includes("fertilizer") || input.includes("urea")) reply = "Always apply fertilizers based on your soil test report. For most cereals, a balanced NPK ratio of 4:2:1 is recommended. Avoid over-using Urea during heavy rain.";
@@ -603,9 +1044,137 @@ function App() {
 
   const stageCompleted = (s) => stages[s].every(i => (completed[s] || []).includes(i));
 
-  if (showLanding) return <LandingPage onGetStarted={() => setShowLanding(false)} />;
+  function startDemoSession() {
+    const now = new Date().toISOString();
+    setGuestMode(true);
+    setFarmerName("Demo Farmer");
+    setPhone("DEMO-0001");
+    setEmail("farmer@example.invalid");
+    setPassword("");
+    setDistrict("Udupi");
+    setTaluk("Udupi");
+    setVillage("Demo Village");
+    setLandSize("2.5");
+    setSoilType("Red Soil");
+    setSelectedCrop("Paddy");
+    setCurrentStage("Cultivation");
+    setCompleted({
+      Setup: ["Land Available", "Water Source", "Electricity"],
+      Cultivation: ["Land Preparation"],
+      Harvest: [],
+      Sale: [],
+    });
+    setJournalEntries([
+      {
+        _id: "demo-entry-1",
+        date: now,
+        activity: "Prepared field for paddy",
+        category: "Task",
+        amount: 0,
+        notes: "Sample entry for the demo profile.",
+      },
+      {
+        _id: "demo-entry-2",
+        date: now,
+        activity: "Purchased seeds",
+        category: "Expense",
+        amount: 2500,
+        notes: "Sample expense; not a real transaction.",
+      },
+    ]);
+    setJournalActivity("");
+    setJournalCategory("Task");
+    setJournalAmount("");
+    setJournalNotes("");
+    setLanguage("English");
+    setTheme("Light");
+    setNotifications(true);
+    setActiveCategory("");
+    setShowSmartSuggest(false);
+    setOpenDetail("");
+    setMarketView("home");
+    setSelectedMarketCrop("");
+    setChatMessages([{ role: "assistant", text: "Hello! I am Mithra, your farming buddy. You are using the temporary demo profile." }]);
+    setUserInput("");
+    setUserLocation(null);
+    setDetectedPlace("");
+    setDiagnosisResult(null);
+    setAnalyzing(false);
+    setWeather(null);
+    setWeatherData(null);
+    setWeatherRequestKey("");
+    setHourlyForecast([]);
+    setForecast([]);
+    setWeatherStatus("idle");
+    setWeatherLoading(false);
+    setLocationLoading(false);
+    setLocationError("");
+    setLocationMessage("");
+    setSoilView("report");
+    setLoggedIn(true);
+    setScreen("dashboard");
+    setShowLanding(false);
+  }
 
-  if (!loggedIn) {
+  function exitDemoSession() {
+    setGuestMode(false);
+    setLoggedIn(false);
+    setShowLanding(true);
+    setScreen("dashboard");
+    setFarmerName("");
+    setPhone("");
+    setEmail("");
+    setPassword("");
+    setDistrict("Udupi");
+    setTaluk("");
+    setVillage("");
+    setLandSize("");
+    setSoilType("Red Soil");
+    setSelectedCrop("");
+    setCurrentStage("Setup");
+    setCompleted({});
+    setLanguage("English");
+    setTheme("Light");
+    setNotifications(true);
+    setActiveCategory("");
+    setShowSmartSuggest(false);
+    setOpenDetail("");
+    setJournalEntries([]);
+    setJournalActivity("");
+    setJournalCategory("Task");
+    setJournalAmount("");
+    setJournalNotes("");
+    setMarketView("home");
+    setSelectedMarketCrop("");
+    setChatMessages([{ role: "assistant", text: "Hello! I am Mithra, your AI Farming Buddy." }]);
+    setUserInput("");
+    setUserLocation(null);
+    setDetectedPlace("");
+    setDiagnosisResult(null);
+    setAnalyzing(false);
+    setWeather(null);
+    setWeatherData(null);
+    setWeatherRequestKey("");
+    setHourlyForecast([]);
+    setForecast([]);
+    setWeatherStatus("idle");
+    setWeatherLoading(false);
+    setLocationLoading(false);
+    setLocationError("");
+    setLocationMessage("");
+    setSoilView("report");
+  }
+
+  if (showLanding) {
+    return (
+      <LandingPage
+        onGetStarted={() => setShowLanding(false)}
+        onTryDemo={startDemoSession}
+      />
+    );
+  }
+
+  if (!loggedIn && !(screen === "weather" && authMode === "login")) {
     return (
       <div className="page">
         <div className="hero-banner"><h1>🌾 Krishi Mithra</h1><p>The Future of Smart Farming</p></div>
@@ -634,6 +1203,15 @@ function App() {
               </div>
 
               <button onClick={()=>handleAuth("login")}>Secure Login</button>
+              <button
+                onClick={() => {
+                  setScreen("weather");
+                  fetchWeather({ district });
+                }}
+                style={{ background: '#e8f5e9', color: '#2c1810' }}
+              >
+                {wt.guestDemo}
+              </button>
               <button onClick={()=>setAuthMode("forgot")} style={{ background: '#eee', color: '#666' }}>Forgot Password?</button>
               <button onClick={()=>setAuthMode("register")} style={{ background: '#eee', color: '#333' }}>Create New Account</button>
             </div>
@@ -763,10 +1341,15 @@ function App() {
 
   return (
     <div className="page">
-      <div className="hero-banner"><h1>🌾 Krishi Mithra</h1><p>Command Center Dashboard</p></div>
+      <div className="hero-banner"><h1>🌾 Krishi Mithra</h1><p>{!loggedIn && screen === "weather" ? wt.weather : "Command Center Dashboard"}</p></div>
 
       {screen === "dashboard" && (
-        <div className="card" style={{ background: '#fcfcfc', padding: '20px 40px' }}>
+        <div className="card dashboard-main-card" style={{ background: '#fcfcfc' }}>
+          {guestMode && (
+            <p className="demo-mode-banner" role="status">
+              <strong>Demo mode:</strong> Changes are temporary and reset when you exit.
+            </p>
+          )}
 
           {/* Interactive Emergency Alert Ticker */}
           <div
@@ -813,10 +1396,10 @@ function App() {
                 </button>
               </div>
               <button
-                onClick={() => { localStorage.clear(); window.location.reload(); }}
+                onClick={guestMode ? exitDemoSession : () => { localStorage.clear(); window.location.reload(); }}
                 style={{ background: '#fff5f5', border: '1px solid #ffebeb', color: '#c0392b', padding: '6px 15px', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold', width: '100%' }}
               >
-                🚪 {t.logout}
+                {guestMode ? "🚪 Exit Demo" : `🚪 ${t.logout}`}
               </button>
             </div>
           </div>
@@ -831,7 +1414,7 @@ function App() {
 
             <div className="dashboard-card" onClick={() => setScreen("weather")} style={{ cursor: 'pointer', background: 'var(--card-bg)', borderLeft: '6px solid #2196f3' }}>
               <small style={{ color: '#666', fontWeight: 'bold' }}>{t.weather}</small>
-              <h3 style={{ margin: '5px 0', color: 'var(--text)' }}>🌦️ {weather?.temperature_2m || "25"}°C</h3>
+              <h3 style={{ margin: '5px 0', color: 'var(--text)' }}>🌦️ {weather?.temperature_2m ?? "--"}°C</h3>
               <p style={{ fontSize: '12px', color: '#888', margin: 0 }}>{detectedPlace || district}</p>
             </div>
 
@@ -1255,7 +1838,7 @@ function App() {
           ) : (
             <div className="assistant-reply" style={{ background: '#e8f5e9', padding: '25px', borderLeft: '10px solid #3d6b35' }}>
               <h3>AI Intelligence Report</h3>
-              <p>📍 <b>Location:</b> {detectedPlace || district}<br/>🧪 <b>Soil:</b> {soilType}<br/>🌦 <b>Weather:</b> {weather?.temperature_2m || '25'}°C</p>
+              <p>📍 <b>Location:</b> {detectedPlace || district}<br/>🧪 <b>Soil:</b> {soilType}<br/>🌦 <b>Weather:</b> {weather?.temperature_2m ?? '--'}°C</p>
               <p>Mithra suggests: <b style={{ fontSize: '20px', color: '#1b5e20' }}>Paddy</b></p>
               <button onClick={() => { setSelectedCrop("Paddy"); setScreen("primaryPlan"); }}>Accept Suggestion</button>
               <button onClick={() => setShowSmartSuggest(false)} style={{ marginLeft: '10px' }}>Try Others</button>
@@ -1344,96 +1927,177 @@ function App() {
       )}
 
       {screen === "weather" && (
-        <div className="card" style={{ background: '#f8f9fa', padding: '0', overflow: 'hidden' }}>
-          {/* Professional Weather Header */}
-          <div style={{
-            background: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)',
-            color: 'white',
-            padding: '30px 20px',
-            textAlign: 'center',
-            position: 'relative'
-          }}>
-            <button
-              onClick={() => setScreen("dashboard")}
-              style={{ position: 'absolute', left: '15px', top: '15px', background: 'rgba(255,255,255,0.2)', padding: '5px 12px' }}
-            >
-              ←
+        <section className="card weather-card">
+          <header className="weather-header">
+            <button className="weather-back" onClick={() => setScreen("dashboard")}>
+              ← {wt.back}
             </button>
-            <h2 style={{ color: 'white', marginBottom: '5px' }}>{detectedPlace || district}</h2>
-            <p style={{ opacity: 0.8, fontSize: '14px' }}>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+            <div>
+              <h2>{wt.weather}</h2>
+              <p>{weatherData?.district || district}</p>
+            </div>
+          </header>
 
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '20px', margin: '20px 0' }}>
-              <div style={{ fontSize: '80px' }}>{weather?.precipitation_probability_max > 50 ? '🌧️' : '☀️'}</div>
-              <div style={{ textAlign: 'left' }}>
-                <h1 style={{ fontSize: '64px', margin: '0', lineHeight: '1' }}>{weather?.temperature_2m || '25'}°</h1>
-                <p style={{ margin: '0', fontSize: '18px' }}>{weather?.precipitation_probability_max > 50 ? 'Rainy' : 'Sunny'}</p>
-              </div>
+          <div className="weather-content">
+            <div className="weather-controls">
+              <button
+                type="button"
+                onClick={() => fetchWeather()}
+                disabled={weatherLoading}
+              >
+                {weatherLoading ? wt.refreshing : wt.refresh}
+              </button>
+              <button
+                type="button"
+                className="weather-location-button"
+                onClick={detectWeatherLocation}
+                disabled={locationLoading}
+              >
+                {locationLoading ? wt.detectingLocation : `📍 ${wt.detectLocation}`}
+              </button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '30px', borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '15px' }}>
-              <div><small style={{ display: 'block', opacity: 0.7 }}>Humidity</small><b>{weather?.relative_humidity_2m || '65'}%</b></div>
-              <div><small style={{ display: 'block', opacity: 0.7 }}>Wind</small><b>{weather?.wind_speed_10m || '11'} km/h</b></div>
-              <div><small style={{ display: 'block', opacity: 0.7 }}>Rain</small><b>{weather?.rainToday || '0'}%</b></div>
-            </div>
-          </div>
+            {locationError && <p className="weather-inline-error" role="alert">{locationError}</p>}
+            {locationMessage && <p className="weather-inline-success" role="status">{locationMessage}</p>}
 
-          <div style={{ padding: '20px' }}>
-            {/* Map & Wind Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '15px', marginBottom: '20px' }}>
-              <div style={{ background: 'white', borderRadius: '15px', padding: '15px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
-                <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#666' }}>📍 Live Location Map</h4>
-                <div style={{ height: '120px', background: '#eef', borderRadius: '10px', overflow: 'hidden' }}>
-                  <iframe
-                    width="100%" height="100%" frameBorder="0"
-                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${(userLocation?.lon || 74.74)-0.01}%2C${(userLocation?.lat || 13.34)-0.01}%2C${(userLocation?.lon || 74.74)+0.01}%2C${(userLocation?.lat || 13.34)+0.01}&layer=mapnik&marker=${userLocation?.lat || 13.34}%2C${userLocation?.lon || 74.74}`}
-                  ></iframe>
+            {weatherStatus === "live" && weatherData && (
+              <p className="weather-live-pill" role="status">
+                {wt.live} · {formatWeatherTimestamp(weatherData.fetchedAt, weatherLocale)}
+              </p>
+            )}
+
+            {weatherStatus === "cached" && weatherData && (
+              <p className="weather-cache-banner" role="status">
+                {wt.cached} {formatWeatherTimestamp(weatherData.fetchedAt, weatherLocale)}. {wt.cachedEnd}
+              </p>
+            )}
+
+            {weatherLoading && !weatherData && (
+              <div className="weather-loading" role="status" aria-live="polite">
+                <span className="weather-spinner" aria-hidden="true"></span>
+                <span>{wt.loading}</span>
+                <div className="weather-skeleton-content" aria-hidden="true">
+                  <div className="weather-skeleton-meta">
+                    {[1, 2, 3].map((item) => <span className="weather-skeleton" key={item}></span>)}
+                  </div>
+                  <div className="weather-skeleton-metrics">
+                    {[1, 2, 3, 4, 5, 6].map((item) => <span className="weather-skeleton" key={item}></span>)}
+                  </div>
+                  <div className="weather-skeleton weather-skeleton-panel"></div>
+                  <div className="weather-skeleton weather-skeleton-panel weather-skeleton-forecast"></div>
+                  <div className="weather-skeleton weather-skeleton-map"></div>
                 </div>
               </div>
-              <div style={{ background: 'white', borderRadius: '15px', padding: '15px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'left' }}>
-                <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#666' }}>🌬️ Wind Info</h4>
-                <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#3d6b35' }}>{weather?.wind_speed_10m || '11'} <small>km/h</small></div>
-                <p style={{ fontSize: '11px', color: '#888', marginTop: '5px' }}>Direction: NW<br/>{weather?.wind_speed_10m > 15 ? '⚠️ High wind' : '✅ Stable wind'}</p>
-              </div>
-            </div>
+            )}
 
-            {/* Hourly Temperature Graph (Visual Mock) */}
-            <div style={{ background: 'white', borderRadius: '15px', padding: '15px', marginBottom: '20px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
-              <h4 style={{ margin: '0 0 15px 0', fontSize: '14px', color: '#666' }}>🌡️ Hourly Temperature Graph</h4>
-              <div style={{ height: '100px', display: 'flex', alignItems: 'flex-end', gap: '5px', borderBottom: '1px solid #eee', paddingBottom: '5px' }}>
-                {[22, 23, 25, 27, 28, 27, 26, 24, 23, 22].map((t, i) => (
-                  <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ width: '100%', height: `${t * 3}px`, background: 'rgba(42, 82, 152, 0.2)', borderRadius: '4px 4px 0 0', position: 'relative' }}>
-                      <div style={{ position: 'absolute', top: '0', width: '6px', height: '6px', background: '#1e3c72', borderRadius: '50%', left: '50%', marginLeft: '-3px' }}></div>
-                    </div>
-                    <span style={{ fontSize: '8px', marginTop: '5px', color: '#999' }}>{i+9}AM</span>
-                  </div>
-                ))}
+            {weatherStatus === "unavailable" && !weatherData && (
+              <div className="weather-unavailable" role="alert">
+                <p>{wt.unavailable}</p>
+                <button type="button" onClick={() => fetchWeather()} disabled={weatherLoading}>
+                  {wt.retry}
+                </button>
               </div>
-            </div>
+            )}
 
-            {/* 7-Day Forecast (Premium Vertical List) */}
-            <div style={{ background: 'white', borderRadius: '15px', padding: '15px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
-              <h4 style={{ margin: '0 0 15px 0', fontSize: '14px', color: '#666' }}>📅 7-Day Agricultural Outlook</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {forecast.map((day, idx) => (
-                  <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '10px', borderBottom: idx === forecast.length-1 ? 'none' : '1px solid #f0f0f0' }}>
-                    <div style={{ flex: 1, textAlign: 'left' }}>
-                      <div style={{ fontWeight: 'bold' }}>{idx === 0 ? 'Today' : idx === 1 ? 'Tomorrow' : new Date(day.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-                      <small style={{ color: '#888' }}>{day.rain > 50 ? 'Thunder nearby' : 'Clear sky'}</small>
-                    </div>
-                    <div style={{ fontSize: '24px', margin: '0 20px' }}>{day.rain > 30 ? '🌧️' : '☀️'}</div>
-                    <div style={{ textAlign: 'right', minWidth: '70px' }}>
-                      <span style={{ fontWeight: 'bold' }}>{day.max}°</span>
-                      <span style={{ color: '#888', marginLeft: '8px' }}>{day.rain}%</span>
-                    </div>
+            {weatherData && (
+              <>
+                <div className="weather-meta">
+                  <span><b>{wt.location}:</b> {weatherData.district}</span>
+                  <span><b>{wt.date}:</b> {new Intl.DateTimeFormat(weatherLocale, {
+                    timeZone: "Asia/Kolkata",
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  }).format(new Date())}</span>
+                  <span><b>{wt.lastUpdated}:</b> {formatWeatherTimestamp(weatherData.fetchedAt, weatherLocale)} IST</span>
+                </div>
+
+                <div className="weather-metrics">
+                  <article className="weather-metric weather-temperature">
+                    <span>{wt.currentTemperature}</span>
+                    <strong>{weatherData.current.temperature.toFixed(1)} °C</strong>
+                  </article>
+                  <article className="weather-metric">
+                    <span>{wt.minMaxTemperature}</span>
+                    <strong>{weatherData.current.minTemperature.toFixed(1)}–{weatherData.current.maxTemperature.toFixed(1)} °C</strong>
+                  </article>
+                  <article className="weather-metric">
+                    <span>{wt.rainProbability}</span>
+                    <strong>{weatherData.current.precipitationProbability}%</strong>
+                  </article>
+                  <article className="weather-metric">
+                    <span>{wt.expectedRainfall}</span>
+                    <strong>{weatherData.daily[0].precipitation.toFixed(1)} mm</strong>
+                  </article>
+                  <article className="weather-metric">
+                    <span>{wt.humidity}</span>
+                    <strong>{weatherData.current.humidity}%</strong>
+                  </article>
+                  <article className="weather-metric">
+                    <span>{wt.windSpeed}</span>
+                    <strong>{weatherData.current.windSpeed.toFixed(1)} km/h</strong>
+                  </article>
+                </div>
+
+                <section className="weather-panel">
+                  <h3>{wt.next12Hours}</h3>
+                  <div className="weather-hourly-grid">
+                    {hourlyForecast.map((hour) => {
+                      const temperatures = hourlyForecast.map((item) => item.temperature);
+                      const minimum = Math.min(...temperatures);
+                      const range = Math.max(...temperatures) - minimum;
+                      const barHeight = range === 0 ? 42 : 20 + ((hour.temperature - minimum) / range) * 55;
+                      return (
+                        <article className="weather-hour" key={hour.time}>
+                          <span>{hour.time.slice(11, 16)}</span>
+                          <div className="weather-hour-bar" style={{ height: `${barHeight}px` }}></div>
+                          <strong>{hour.temperature.toFixed(0)}°</strong>
+                          <small>{hour.precipitationProbability}% · {hour.precipitation.toFixed(1)} mm</small>
+                        </article>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-            </div>
+                </section>
+
+                <section className="weather-panel">
+                  <h3>{wt.sevenDay}</h3>
+                  <div className="weather-daily-list">
+                    {forecast.map((day, index) => {
+                      const date = new Date(`${day.date}T00:00:00+05:30`);
+                      const label = index === 0
+                        ? wt.today
+                        : index === 1
+                          ? wt.tomorrow
+                          : new Intl.DateTimeFormat(weatherLocale, {
+                              timeZone: "Asia/Kolkata",
+                              weekday: "short",
+                              day: "numeric",
+                              month: "short",
+                            }).format(date);
+                      return (
+                        <article className="weather-day" key={day.date}>
+                          <strong>{label}</strong>
+                          <span>{day.minTemperature.toFixed(0)}° / {day.maxTemperature.toFixed(0)}°C</span>
+                          <span>{day.precipitationProbability}% · {day.precipitation.toFixed(1)} mm {wt.rainfall}</span>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="weather-panel">
+                  <h3>{wt.location}</h3>
+                  <div className="weather-map">
+                    <iframe
+                      title={`${weatherData.district} OpenStreetMap`}
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${weatherData.lon - 0.03}%2C${weatherData.lat - 0.03}%2C${weatherData.lon + 0.03}%2C${weatherData.lat + 0.03}&layer=mapnik&marker=${weatherData.lat}%2C${weatherData.lon}`}
+                    ></iframe>
+                  </div>
+                </section>
+              </>
+            )}
           </div>
-
-          <button onClick={() => setScreen("dashboard")} style={{ margin: '20px', width: 'calc(100% - 40px)', background: '#2c3e50' }}>Return to Dashboard</button>
-        </div>
+        </section>
       )}
 
       {screen === "soil" && (

@@ -1,4 +1,4 @@
-function LandingPage({ onGetStarted }) {
+function LandingPage({ onGetStarted, onTryDemo }) {
   const scrollToFeatures = () => {
     document.getElementById("features-section").scrollIntoView({ behavior: "smooth" });
   };
@@ -28,9 +28,10 @@ function LandingPage({ onGetStarted }) {
             equipment support, marketplace access, and profit tracking.
           </p>
 
-          <div>
+          <div className="landing-actions">
             <button onClick={onGetStarted}>Get Started</button>
             <button className="secondary-btn" onClick={scrollToFeatures}>Explore Features</button>
+            <button className="demo-btn" onClick={onTryDemo}>Try Demo</button>
           </div>
 
           <div className="landing-stats">
