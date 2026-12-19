@@ -49,10 +49,11 @@ optional recommendations. Check items off as they are implemented and verified.
     diagnostic logs identify the failing operation without leaking credentials.
 
 - [x] **Fix location detection**
-  - Added `/api/features/location/geo` reverse geocoding with coordinate
-    validation and clear provider-error handling.
+  - The weather screen uses browser GPS coordinates directly, so reverse
+    geocoding is not required to load weather for the current location.
   - **Verified:** Udupi coordinates return Udupi, Karnataka from Nominatim; denied
-    browser location permission is reported without blocking district weather.
+    browser location permission is reported clearly; GPS weather requests use
+    the current coordinates.
 
 ## Phase 2 — Make existing farmer workflows dependable
 
