@@ -101,16 +101,16 @@ const marketplaceData = [
   {
     crop: "Paddy",
     markets: [
-      { name: "Udupi APMC Mandi", price: "₹2,350/qtl", saleRatio: "92%", type: "Govt", contact: "0820252111" },
-      { name: "Mangalore Wholesale Hub", price: "₹2,410/qtl", saleRatio: "88%", type: "Private", contact: "9880123456" },
-      { name: "Reliance Fresh Sourcing", price: "₹2,450/qtl", saleRatio: "85%", type: "Retail", contact: "9001122334" }
+      { name: "Udupi APMC Mandi", price: "₹2,350/quintal", saleRatio: "92%", type: "Govt", contact: "0820252111" },
+      { name: "Mangalore Wholesale Hub", price: "₹2,410/quintal", saleRatio: "88%", type: "Private", contact: "9880123456" },
+      { name: "Reliance Fresh Sourcing", price: "₹2,450/quintal", saleRatio: "85%", type: "Retail", contact: "9001122334" }
     ]
   },
   {
     crop: "Ragi",
     markets: [
-      { name: "Mandya Raitha Sangha", price: "₹3,400/qtl", saleRatio: "98%", type: "Co-op", contact: "9741223344" },
-      { name: "Mysuru APMC Market", price: "₹3,350/qtl", saleRatio: "94%", type: "Govt", contact: "0821245000" }
+      { name: "Mandya Raitha Sangha", price: "₹3,400/quintal", saleRatio: "98%", type: "Co-op", contact: "9741223344" },
+      { name: "Mysuru APMC Market", price: "₹3,350/quintal", saleRatio: "94%", type: "Govt", contact: "0821245000" }
     ]
   },
   {
@@ -128,6 +128,53 @@ const marketplaceData = [
     ]
   }
 ];
+
+const sampleMandiPrices = [
+  { state: "Karnataka", district: "Udupi", market: "Udupi APMC", commodity: "Paddy", variety: "Common", minPrice: 2250, maxPrice: 2480, modalPrice: 2380 },
+  { state: "Karnataka", district: "Mandya", market: "Mandya APMC", commodity: "Ragi", variety: "Local", minPrice: 3200, maxPrice: 3550, modalPrice: 3400 },
+  { state: "Karnataka", district: "Mysuru", market: "Mysuru APMC", commodity: "Tomato", variety: "Local", minPrice: 1400, maxPrice: 2100, modalPrice: 1800 },
+  { state: "Karnataka", district: "Bengaluru", market: "Bengaluru APMC", commodity: "Tomato", variety: "Hybrid", minPrice: 1600, maxPrice: 2400, modalPrice: 2000 },
+  { state: "Karnataka", district: "Hassan", market: "Hassan APMC", commodity: "Banana", variety: "Green", minPrice: 1800, maxPrice: 2600, modalPrice: 2200 },
+];
+
+const readMarketFilter = (value) => typeof value === "string" ? value.trim() : "";
+const readMarketPrice = (value) => {
+  const price = Number(String(value ?? "").replace(/,/g, "").trim());
+  return Number.isFinite(price) && price >= 0 ? price : null;
+};
+const readMarketRecordValue = (record, ...names) => {
+  const normalize = (value) => value.toLowerCase().replace(/[\s_-]/g, "");
+  const keys = Object.keys(record);
+  for (const name of names) {
+    const key = keys.find((candidate) => normalize(candidate) === normalize(name));
+    if (key) return record[key];
+  }
+  return "";
+};
+
+const getMarketFallback = ({ state, district, commodity }, reason) => {
+  const lower = (value) => value.toLowerCase();
+  const prices = sampleMandiPrices.filter((row) => (
+    (!state || lower(row.state) === lower(state))
+    && (!district || lower(row.district) === lower(district))
+    && (!commodity || lower(row.commodity) === lower(commodity))
+  )).map((row) => ({ ...row, unit: "₹/quintal" }));
+
+  return {
+    success: true,
+    data: marketplaceData,
+    trends: marketplaceTrends,
+    buyersAreSimulated: true,
+    source: "Simulated Sample Data",
+    fetchedAt: new Date().toISOString(),
+    isSimulated: true,
+    unit: "₹/quintal",
+    state: state || "Karnataka",
+    district: district || prices[0]?.district || "Karnataka",
+    prices,
+    fallbackReason: reason,
+  };
+};
 
 // V2 - Real Rental Inventory (Expanded with User's Images)
 const rentalData = [
@@ -290,7 +337,77 @@ router.get("/weather", async (req, res) => {
   }
 });
 
-router.get("/marketplace", (req, res) => res.json({ success: true, data: marketplaceData, trends: marketplaceTrends }));
+router.get("/marketplace", async (req, res) => {
+  const filters = {
+    state: readMarketFilter(req.query.state),
+    district: readMarketFilter(req.query.district),
+    commodity: readMarketFilter(req.query.commodity),
+  };
+  const apiKey = process.env.DATA_GOV_API_KEY?.trim();
+
+  if (!apiKey) {
+    return res.json(getMarketFallback(filters, "Live market data is not configured."));
+  }
+
+  try {
+    const url = new URL("https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070");
+    url.searchParams.set("api-key", apiKey);
+    url.searchParams.set("format", "json");
+    url.searchParams.set("limit", "50");
+    if (filters.state) url.searchParams.set("filters[state]", filters.state);
+    if (filters.district) url.searchParams.set("filters[district]", filters.district);
+    if (filters.commodity) url.searchParams.set("filters[commodity]", filters.commodity);
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) {
+      return res.json(getMarketFallback(filters, "Live market data is temporarily unavailable."));
+    }
+
+    const payload = await response.json();
+    if (!Array.isArray(payload.records)) {
+      return res.json(getMarketFallback(filters, "Live market data was returned in an unexpected format."));
+    }
+
+    const prices = payload.records.map((record) => {
+      const minPrice = readMarketPrice(readMarketRecordValue(record, "min_price", "min price"));
+      const maxPrice = readMarketPrice(readMarketRecordValue(record, "max_price", "max price"));
+      const modalPrice = readMarketPrice(readMarketRecordValue(record, "modal_price", "modal price"));
+      return {
+        state: String(readMarketRecordValue(record, "state", "state name") || filters.state),
+        district: String(readMarketRecordValue(record, "district", "district name") || filters.district),
+        market: String(readMarketRecordValue(record, "market") || "Mandi"),
+        commodity: String(readMarketRecordValue(record, "commodity") || "Commodity"),
+        variety: String(readMarketRecordValue(record, "variety") || "—"),
+        arrivalDate: String(readMarketRecordValue(record, "arrival_date", "arrival date") || ""),
+        minPrice,
+        maxPrice,
+        modalPrice,
+        unit: "₹/quintal",
+      };
+    }).filter((row) => row.modalPrice !== null);
+
+    if (prices.length === 0) {
+      return res.json(getMarketFallback(filters, "No live mandi prices matched these filters."));
+    }
+
+    return res.json({
+      success: true,
+      data: marketplaceData,
+      trends: marketplaceTrends,
+      buyersAreSimulated: true,
+      source: "Agmarknet / data.gov.in",
+      fetchedAt: new Date().toISOString(),
+      isSimulated: false,
+      unit: "₹/quintal",
+      state: filters.state || prices[0].state,
+      district: filters.district || prices[0].district,
+      prices,
+    });
+  } catch {
+    console.warn("Agmarknet request failed; returning clearly labeled sample market data.");
+    return res.json(getMarketFallback(filters, "Live market data is temporarily unavailable."));
+  }
+});
 router.get("/rental", (req, res) => res.json({ success: true, data: rentalData }));
 router.get("/schemes", (req, res) => res.json({ success: true, data: schemeData }));
 
