@@ -9,6 +9,9 @@ const API_BASE_URL = window.location.hostname === "localhost" || window.location
 const WEATHER_CACHE_KEY = "krishiMithra.weatherCache.v1";
 const WEATHER_CACHE_MAX_AGE = 3 * 60 * 60 * 1000;
 const API_REQUEST_TIMEOUT_MS = 12_000;
+const formatMarketPrice = (value) => value === null || value === undefined
+  ? "—"
+  : `₹${new Intl.NumberFormat("en-IN").format(value)}/quintal`;
 const weatherDistrictCoordinates = {
   Bengaluru: { lat: 12.9716, lon: 77.5946 },
   "Bengaluru Rural": { lat: 13.2257, lon: 77.575 },
@@ -568,6 +571,10 @@ function App() {
   const [schemeData, setSchemeData] = useState([]);
   const [marketplaceData, setMarketplaceData] = useState([]);
   const [marketTrends, setMarketTrends] = useState(null);
+  const [marketPriceData, setMarketPriceData] = useState(null);
+  const [marketLoading, setMarketLoading] = useState(false);
+  const [marketError, setMarketError] = useState("");
+  const [buyersAreSimulated, setBuyersAreSimulated] = useState(true);
   const [marketView, setMarketView] = useState("home");
   const [selectedMarketCrop, setSelectedMarketCrop] = useState("");
   const [rentalData, setRentalData] = useState([]);
@@ -694,6 +701,17 @@ function App() {
   };
 
   const currentSoil = soilInfo[soilType] || soilInfo["Red Soil"];
+  const selectedMarketBuyers = marketplaceData.find((item) => item.crop === selectedMarketCrop)?.markets || [];
+  const firstMarketPrice = marketPriceData?.prices?.[0];
+  const marketTickerMessage = marketLoading
+    ? "Loading mandi prices..."
+    : marketError
+      ? "Mandi prices are unavailable right now. Retry from Market."
+      : marketPriceData
+        ? `${marketPriceData.isSimulated ? "SIMULATED SAMPLE DATA — NOT LIVE: " : "LIVE MANDI UPDATE: "}${firstMarketPrice
+          ? `${firstMarketPrice.commodity} modal price ₹${new Intl.NumberFormat("en-IN").format(firstMarketPrice.modalPrice)} per quintal at ${firstMarketPrice.market}, ${firstMarketPrice.district}.`
+          : `No mandi prices are available for ${marketPriceData.district}.`}`
+        : "Mandi prices are currently unavailable.";
 
   useEffect(() => {
     const savedUser = localStorage.getItem("farmer");
@@ -711,7 +729,7 @@ function App() {
     let interval;
     if (loggedIn) {
       fetchWeather();
-      fetchMarketplace();
+      fetchMarketplace(district);
       fetchSchemes();
       fetchRentals();
       fetchJournal();
@@ -954,12 +972,38 @@ function App() {
     });
   }
 
-  async function fetchMarketplace() {
+  async function fetchMarketplace(marketDistrict) {
+    setMarketLoading(true);
+    setMarketError("");
+    setMarketPriceData(null);
+    setMarketplaceData([]);
     try {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/features/marketplace`);
+      const params = new URLSearchParams({ state: "Karnataka" });
+      if (marketDistrict) params.set("district", marketDistrict);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/features/marketplace?${params.toString()}`);
+      if (!res.ok) throw new Error(`Market API request failed with status ${res.status}`);
       const data = await res.json();
-      if (data.success) { setMarketplaceData(data.data); setMarketTrends(data.trends); }
-    } catch (e) {}
+      if (
+        !data.success
+        || !Array.isArray(data.data)
+        || !Array.isArray(data.prices)
+        || typeof data.source !== "string"
+        || typeof data.isSimulated !== "boolean"
+        || typeof data.buyersAreSimulated !== "boolean"
+        || !data.fetchedAt
+      ) {
+        throw new Error("Market API returned an invalid response.");
+      }
+      setMarketplaceData(data.data);
+      setMarketTrends(data.trends);
+      setMarketPriceData(data);
+      setBuyersAreSimulated(data.buyersAreSimulated);
+    } catch (error) {
+      console.error("Could not load market information:", error);
+      setMarketError("Market information is unavailable right now. Check your connection and retry.");
+    } finally {
+      setMarketLoading(false);
+    }
   }
 
   async function fetchSchemes() {
@@ -1471,10 +1515,10 @@ function App() {
             onMouseOver={(e) => e.currentTarget.style.background = '#fff0f0'}
             onMouseOut={(e) => e.currentTarget.style.background = '#fff5f5'}
           >
-            <div style={{ background: '#c53030', color: 'white', padding: '2px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', marginRight: '15px', whiteSpace: 'nowrap' }}>🚨 LIVE ALERTS</div>
+            <div style={{ background: '#c53030', color: 'white', padding: '2px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', marginRight: '15px', whiteSpace: 'nowrap' }}>🚨 MARKET &amp; SCHEME UPDATES</div>
             <div className="ticker-wrapper" style={{ flex: 1, whiteSpace: 'nowrap' }}>
               <marquee scrollamount="5" style={{ fontSize: '13px', color: '#c53030', fontWeight: 'bold' }}>
-                📈 MARKET ALERT: Ragi prices are at a 6-month high in Mandya Mandi. Click to view Market Analysis. | 🏛️ SCHEME: PM-KISAN registration closing in 4 days. Apply now!
+                📈 {marketTickerMessage} Click to view Market Analysis. | 🏛️ SCHEME: PM-KISAN registration closing in 4 days. Apply now!
               </marquee>
             </div>
             <div style={{ marginLeft: '10px', fontSize: '12px', color: '#c53030', fontWeight: 'bold' }}>View →</div>
@@ -2418,13 +2462,78 @@ function App() {
       )}
 
       {screen === "market" && (
-        <div className="card" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
+        <div className="card market-screen" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
           <div style={{ background: '#3d6b35', color: 'white', padding: '25px 20px', textAlign: 'center' }}>
             <h2 style={{ color: 'white', margin: 0 }}>🛒 Krishi Market Intelligence</h2>
-            <p style={{ opacity: 0.8, fontSize: '12px' }}>Real-time Mandi Prices & Price Index Analytics</p>
+            <p style={{ opacity: 0.8, fontSize: '12px' }}>Mandi price reports & market trend illustrations</p>
           </div>
 
           <div style={{ padding: '20px' }}>
+            <section className="market-status-panel" aria-label="Market data source and update details">
+              <div className="market-context-grid">
+                <p><strong>Location:</strong> {firstMarketPrice?.market || marketPriceData?.district || district || "Karnataka"}</p>
+                <p><strong>Date:</strong> {new Intl.DateTimeFormat("en-IN", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  timeZone: "Asia/Kolkata",
+                }).format(new Date())}</p>
+                <p><strong>Last updated:</strong> {marketPriceData?.fetchedAt
+                  ? `${new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(marketPriceData.fetchedAt))} IST`
+                  : "Not available"}</p>
+              </div>
+
+              <div className="market-source-row">
+                {marketPriceData?.isSimulated
+                  ? <span className="market-source-badge market-simulated-banner">Simulated Sample Data — Not Live Market Data</span>
+                  : marketPriceData
+                    ? <span className="market-source-badge market-live-badge">Live · Agmarknet / data.gov.in</span>
+                    : <span className="market-source-badge market-neutral-badge">Market data source status unavailable</span>}
+                <button className="market-action-button" onClick={() => fetchMarketplace(district)} disabled={marketLoading}>
+                  {marketLoading ? "Refreshing…" : "Refresh"}
+                </button>
+              </div>
+
+              {marketLoading && <p className="market-loading-message" role="status">Loading current mandi prices…</p>}
+              {marketError && (
+                <div className="market-unavailable-message" role="alert">
+                  <span>{marketError}</span>
+                  <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
+                </div>
+              )}
+              {marketPriceData?.isSimulated && marketPriceData.fallbackReason && (
+                <p className="market-fallback-reason">{marketPriceData.fallbackReason} Sample prices are shown for reference only.</p>
+              )}
+
+              {marketPriceData && (
+                <div className="market-prices-section">
+                  <h3>Latest Mandi Prices ({marketPriceData.unit})</h3>
+                  {marketPriceData.prices.length > 0 ? (
+                    <div className="market-price-grid">
+                      {marketPriceData.prices.map((price, index) => (
+                        <article className="market-price-card" key={`${price.market}-${price.commodity}-${index}`}>
+                          <div className="market-price-heading">
+                            <strong>{price.commodity} · {price.variety}</strong>
+                            <span>{price.market}, {price.district || marketPriceData.district}</span>
+                          </div>
+                          <p>Minimum: <strong>{formatMarketPrice(price.minPrice)}</strong></p>
+                          <p>Maximum: <strong>{formatMarketPrice(price.maxPrice)}</strong></p>
+                          <p>Modal: <strong>{formatMarketPrice(price.modalPrice)}</strong></p>
+                          {price.arrivalDate && <small>Arrival date: {price.arrivalDate}</small>}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="market-empty-message">No mandi prices are available for this location and commodity. Try another district or refresh.</p>
+                  )}
+                </div>
+              )}
+            </section>
+
             {marketView === "home" ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                 <div onClick={() => setMarketView("trends")} className="dashboard-card" style={{ cursor: 'pointer', background: 'linear-gradient(135deg, #f2a832 0%, #e67e22 100%)', color: 'white', border: 'none' }}>
@@ -2444,6 +2553,7 @@ function App() {
                   <h3 style={{ margin: 0 }}>📈 Market Analysis</h3>
                   <button onClick={() => setMarketView("home")} style={{ padding: '5px 15px', background: '#eee', color: '#333' }}>Back</button>
                 </div>
+                <p className="market-simulated-banner" role="note">Simulated Sample Data — Not Live Market Data. The price-index and crop-margin charts below are demo illustrations, not live mandi trends.</p>
 
                 {/* Professional Multi-Color Price Index Bar Chart (Matching Image 1) */}
                 <div style={{ background: '#f8f9fa', borderRadius: '15px', padding: '20px', marginBottom: '25px' }}>
@@ -2533,26 +2643,41 @@ function App() {
             ) : (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                  <h3>Verified Buyers for {selectedMarketCrop}</h3>
+                  <h3>Buyer Listings for {selectedMarketCrop}</h3>
                   <button onClick={() => setMarketView("varieties")} style={{ padding: '5px 15px', background: '#eee', color: '#333' }}>Back</button>
                 </div>
-                {marketplaceData.find(m => m.crop === selectedMarketCrop || m.crop === "Paddy")?.markets.map((v, i) => (
-                  <div key={i} className="dashboard-card" style={{ textAlign: 'left', marginBottom: '12px', borderLeft: '8px solid #3d6b35', padding: '15px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <h4 style={{ margin: '0 0 5px 0' }}>{v.name}</h4>
-                        <p style={{ margin: 0, color: '#3d6b35', fontWeight: 'bold', fontSize: '18px' }}>{v.price}</p>
-                        <small style={{ color: '#666' }}>Type: {v.type} | Trust Score: {v.saleRatio}</small>
+                {buyersAreSimulated && (
+                  <p className="market-simulated-banner" role="note">Simulated Sample Data — Not Live or Verified Buyer Listings.</p>
+                )}
+                {marketLoading && marketplaceData.length === 0 ? (
+                  <p className="market-loading-message" role="status">Loading buyer listings…</p>
+                ) : marketError ? (
+                  <div className="market-unavailable-message" role="alert">
+                    <span>{marketError}</span>
+                    <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
+                  </div>
+                ) : selectedMarketBuyers.length > 0 ? (
+                  selectedMarketBuyers.map((buyer, index) => (
+                    <article key={`${buyer.name}-${index}`} className="dashboard-card market-buyer-card">
+                      <div className="market-buyer-details">
+                        <h4>{buyer.name}</h4>
+                        <p className="market-buyer-price">{buyer.price}</p>
+                        <small>Type: {buyer.type} | Sample trust score: {buyer.saleRatio}</small>
                       </div>
                       <button
-                        onClick={() => window.open(`tel:${v.contact}`)}
-                        style={{ background: '#3d6b35', color: 'white', padding: '10px 20px' }}
+                        className="market-action-button market-call-button"
+                        onClick={() => window.open(`tel:${buyer.contact}`)}
                       >
                         📞 Call
                       </button>
-                    </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className="market-unavailable-message" role="status">
+                    <span>No buyer listings are available for this crop right now.</span>
+                    <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
                   </div>
-                )) || <p>Searching for buyers in your district...</p>}
+                )}
               </div>
             )}
           </div>
