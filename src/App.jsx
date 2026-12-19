@@ -8,6 +8,7 @@ const API_BASE_URL = window.location.hostname === "localhost" || window.location
 
 const WEATHER_CACHE_KEY = "krishiMithra.weatherCache.v1";
 const WEATHER_CACHE_MAX_AGE = 3 * 60 * 60 * 1000;
+const API_REQUEST_TIMEOUT_MS = 12_000;
 
 const weatherLabels = {
   English: {
@@ -339,6 +340,16 @@ const cropCategories = {
   ]
 };
 
+async function fetchWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 function App() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
@@ -606,7 +617,7 @@ function App() {
   async function fetchJournal() {
     if (guestMode) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/user/journal/${phone}`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/user/journal/${phone}`);
       const data = await res.json();
       if (data.success) setJournalEntries(data.data);
     } catch (e) {}
@@ -753,7 +764,7 @@ function App() {
         url.searchParams.set("lon", String(coordinates.lon));
       }
 
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url);
       let data;
       try {
         data = await response.json();
@@ -808,7 +819,7 @@ function App() {
         const url = new URL(`${API_BASE_URL}/features/location/geo`);
         url.searchParams.set("lat", String(lat));
         url.searchParams.set("lon", String(lon));
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url);
         let data;
         try {
           data = await response.json();
@@ -854,7 +865,7 @@ function App() {
 
   async function fetchMarketplace() {
     try {
-      const res = await fetch(`${API_BASE_URL}/features/marketplace`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/features/marketplace`);
       const data = await res.json();
       if (data.success) { setMarketplaceData(data.data); setMarketTrends(data.trends); }
     } catch (e) {}
@@ -862,7 +873,7 @@ function App() {
 
   async function fetchSchemes() {
     try {
-      const res = await fetch(`${API_BASE_URL}/features/schemes`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/features/schemes`);
       const data = await res.json();
       if (data.success) setSchemeData(data.data);
     } catch (e) {}
@@ -870,7 +881,7 @@ function App() {
 
   async function fetchRentals() {
     try {
-      const res = await fetch(`${API_BASE_URL}/features/rental`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/features/rental`);
       const data = await res.json();
       if (data.success) setRentalData(data.data);
     } catch (e) {}
@@ -894,7 +905,7 @@ function App() {
       const { latitude: lat, longitude: lon } = pos.coords;
       setUserLocation({ lat, lon });
       try {
-        const res = await fetch(`${API_BASE_URL}/features/location/geo?lat=${lat}&lon=${lon}`);
+        const res = await fetchWithTimeout(`${API_BASE_URL}/features/location/geo?lat=${lat}&lon=${lon}`);
         const data = await res.json();
         if (res.ok && typeof data.district === "string" && data.district) {
           setDistrict(data.district);
