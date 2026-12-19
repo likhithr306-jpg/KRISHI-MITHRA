@@ -446,6 +446,8 @@ label {
 .weather-card {
   padding: 0;
   overflow: hidden;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -495,6 +497,25 @@ label {
   margin: 0;
 }
 
+.weather-district-control {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 5px;
+  color: #475569;
+}
+
+.weather-district-control select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  color: #1e293b;
+  background: white;
+}
+
 .weather-controls button:disabled,
 .weather-unavailable button:disabled {
   cursor: wait;
@@ -503,6 +524,8 @@ label {
 
 .weather-live-pill,
 .weather-cache-banner,
+.weather-source-pill,
+.weather-simulated-banner,
 .weather-inline-error,
 .weather-inline-success {
   margin: 0;
@@ -522,6 +545,19 @@ label {
   color: #78350f;
   background: #fef3c7;
   border: 1px solid #fcd34d;
+}
+
+.weather-source-pill {
+  color: #334155;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+
+.weather-simulated-banner {
+  color: #78350f;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  font-weight: 700;
 }
 
 .weather-inline-error,
@@ -748,10 +784,11 @@ label {
 
   .weather-controls {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .weather-controls button {
+  .weather-controls button,
+  .weather-district-control {
     width: 100%;
   }
 

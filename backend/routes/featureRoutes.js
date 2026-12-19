@@ -194,6 +194,9 @@ router.get("/weather", async (req, res) => {
     url.searchParams.set("daily", "temperature_2m_min,temperature_2m_max,precipitation_probability_max,precipitation_sum");
     url.searchParams.set("forecast_days", "7");
     url.searchParams.set("timezone", "Asia/Kolkata");
+    url.searchParams.set("temperature_unit", "celsius");
+    url.searchParams.set("wind_speed_unit", "kmh");
+    url.searchParams.set("precipitation_unit", "mm");
 
     const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!response.ok) {
@@ -208,6 +211,7 @@ router.get("/weather", async (req, res) => {
       || !hourly
       || !daily
       || !Array.isArray(hourly.time)
+      || hourly.time.length < 12
       || !isNumberArray(hourly.temperature_2m)
       || !isNumberArray(hourly.precipitation_probability)
       || !isNumberArray(hourly.precipitation)
@@ -216,6 +220,7 @@ router.get("/weather", async (req, res) => {
       || hourly.time.length !== hourly.precipitation_probability.length
       || hourly.time.length !== hourly.precipitation.length
       || !Array.isArray(daily.time)
+      || daily.time.length !== 7
       || !isNumberArray(daily.temperature_2m_min)
       || !isNumberArray(daily.temperature_2m_max)
       || !isNumberArray(daily.precipitation_probability_max)
@@ -246,6 +251,9 @@ router.get("/weather", async (req, res) => {
           precipitation: hourly.precipitation[sourceIndex],
         };
       });
+    if (hourlyForecast.length !== 12) {
+      throw new Error("Open-Meteo returned an incomplete hourly forecast");
+    }
     const dailyForecast = daily.time.map((date, index) => ({
       date,
       minTemperature: daily.temperature_2m_min[index],
