@@ -9,6 +9,18 @@ const API_BASE_URL = window.location.hostname === "localhost" || window.location
 const WEATHER_CACHE_KEY = "krishiMithra.weatherCache.v1";
 const WEATHER_CACHE_MAX_AGE = 3 * 60 * 60 * 1000;
 const API_REQUEST_TIMEOUT_MS = 12_000;
+const weatherDistrictCoordinates = {
+  Bengaluru: { lat: 12.9716, lon: 77.5946 },
+  "Bengaluru Rural": { lat: 13.2257, lon: 77.575 },
+  Udupi: { lat: 13.3409, lon: 74.7421 },
+  "Dakshina Kannada": { lat: 12.9141, lon: 74.856 },
+  Mysuru: { lat: 12.2958, lon: 76.6394 },
+  Mandya: { lat: 12.5223, lon: 76.8959 },
+  Hassan: { lat: 13.0033, lon: 76.1004 },
+  Belagavi: { lat: 15.8497, lon: 74.4977 },
+  Raichur: { lat: 16.212, lon: 77.3439 },
+  Kalaburagi: { lat: 17.3297, lon: 76.8343 },
+};
 
 const weatherLabels = {
   English: {
@@ -347,6 +359,101 @@ async function fetchWithTimeout(url, options = {}) {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     window.clearTimeout(timeoutId);
+  }
+}
+
+async function fetchOpenMeteoWeather(district, coordinates) {
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
+  url.searchParams.set("latitude", String(coordinates.lat));
+  url.searchParams.set("longitude", String(coordinates.lon));
+  url.searchParams.set("current", "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m");
+  url.searchParams.set("hourly", "temperature_2m,precipitation_probability,precipitation");
+  url.searchParams.set("daily", "temperature_2m_min,temperature_2m_max,precipitation_probability_max,precipitation_sum");
+  url.searchParams.set("forecast_days", "7");
+  url.searchParams.set("timezone", "Asia/Kolkata");
+
+  const response = await fetchWithTimeout(url);
+  if (!response.ok) {
+    throw new Error(`Open-Meteo responded with HTTP ${response.status}`);
+  }
+
+  const result = await response.json();
+  const { current, hourly, daily } = result;
+  if (!current || !hourly || !daily || !Array.isArray(hourly.time) || !Array.isArray(daily.time)) {
+    throw new Error("Open-Meteo returned an incomplete weather response");
+  }
+
+  const currentHourIndex = hourly.time.findIndex((time) => time >= current.time);
+  const firstForecastHour = currentHourIndex >= 0
+    ? currentHourIndex
+    : Math.max(0, hourly.time.length - 12);
+  const hourlyForecast = hourly.time.slice(firstForecastHour, firstForecastHour + 12)
+    .map((time, index) => {
+      const sourceIndex = firstForecastHour + index;
+      return {
+        time,
+        temperature: hourly.temperature_2m?.[sourceIndex],
+        precipitationProbability: hourly.precipitation_probability?.[sourceIndex],
+        precipitation: hourly.precipitation?.[sourceIndex],
+      };
+    });
+  const dailyForecast = daily.time.map((date, index) => ({
+    date,
+    minTemperature: daily.temperature_2m_min?.[index],
+    maxTemperature: daily.temperature_2m_max?.[index],
+    precipitationProbability: daily.precipitation_probability_max?.[index],
+    precipitation: daily.precipitation_sum?.[index],
+  }));
+  const data = {
+    district,
+    lat: coordinates.lat,
+    lon: coordinates.lon,
+    source: "Open-Meteo Weather API",
+    isSimulated: false,
+    fetchedAt: new Date().toISOString(),
+    current: {
+      temperature: current.temperature_2m,
+      humidity: current.relative_humidity_2m,
+      windSpeed: current.wind_speed_10m,
+      precipitation: current.precipitation,
+      precipitationProbability: hourlyForecast[0]?.precipitationProbability,
+      minTemperature: dailyForecast[0]?.minTemperature,
+      maxTemperature: dailyForecast[0]?.maxTemperature,
+    },
+    hourly: hourlyForecast,
+    daily: dailyForecast,
+  };
+  if (!isValidWeatherPayload(data)) {
+    throw new Error("Open-Meteo returned an incomplete weather response");
+  }
+  return data;
+}
+
+async function fetchBackendWeather(district, coordinates) {
+  const url = new URL(`${API_BASE_URL}/features/weather`);
+  url.searchParams.set("district", district);
+  if (coordinates) {
+    url.searchParams.set("lat", String(coordinates.lat));
+    url.searchParams.set("lon", String(coordinates.lon));
+  }
+  const response = await fetchWithTimeout(url);
+  const data = await response.json().catch(() => {
+    throw new Error("Weather API returned an invalid response.");
+  });
+  if (!response.ok || !isValidWeatherPayload(data)) {
+    throw new Error(data?.error || "Weather API returned an invalid response.");
+  }
+  return data;
+}
+
+async function fetchWeatherData(district, coordinates) {
+  try {
+    return await fetchBackendWeather(district, coordinates);
+  } catch (error) {
+    const fallbackCoordinates = coordinates || weatherDistrictCoordinates[district];
+    if (!fallbackCoordinates) throw error;
+    console.warn("Backend weather unavailable; fetching from Open-Meteo directly:", error.message);
+    return fetchOpenMeteoWeather(district, fallbackCoordinates);
   }
 }
 
@@ -757,23 +864,7 @@ function App() {
 
     setWeatherLoading(true);
     try {
-      const url = new URL(`${API_BASE_URL}/features/weather`);
-      url.searchParams.set("district", targetDistrict);
-      if (coordinates) {
-        url.searchParams.set("lat", String(coordinates.lat));
-        url.searchParams.set("lon", String(coordinates.lon));
-      }
-
-      const response = await fetchWithTimeout(url);
-      let data;
-      try {
-        data = await response.json();
-      } catch {
-        throw new Error(wt.unavailable);
-      }
-      if (!response.ok) {
-        throw new Error(data?.error || wt.unavailable);
-      }
+      const data = await fetchWeatherData(targetDistrict, coordinates);
       if (!isValidWeatherPayload(data)) {
         throw new Error(wt.unavailable);
       }
