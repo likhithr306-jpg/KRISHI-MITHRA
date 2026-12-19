@@ -54,6 +54,7 @@ const weatherLabels = {
     locationTimedOut: "Location detection took too long. Please try again.",
     locationProviderError: "We couldn't identify your location right now. Please try again.",
     locationDetected: "Weather location updated to",
+    currentLocation: "Current location",
     back: "Back to Dashboard",
     rainfall: "Rain",
   },
@@ -88,6 +89,7 @@ const weatherLabels = {
     locationTimedOut: "ಸ್ಥಳ ಪತ್ತೆಗೆ ಹೆಚ್ಚು ಸಮಯವಾಯಿತು. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     locationProviderError: "ಈಗ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಗುರುತಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     locationDetected: "ಹವಾಮಾನ ಸ್ಥಳ ನವೀಕರಿಸಲಾಗಿದೆ:",
+    currentLocation: "ಪ್ರಸ್ತುತ ಸ್ಥಳ",
     back: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ",
     rainfall: "ಮಳೆ",
   },
@@ -122,6 +124,7 @@ const weatherLabels = {
     locationTimedOut: "लोकेशन पहचान में समय लगा। कृपया फिर कोशिश करें।",
     locationProviderError: "अभी आपकी लोकेशन नहीं पहचान सके। कृपया फिर कोशिश करें।",
     locationDetected: "मौसम लोकेशन अपडेट हुई:",
+    currentLocation: "वर्तमान स्थान",
     back: "डैशबोर्ड पर वापस जाएँ",
     rainfall: "बारिश",
   },
@@ -156,6 +159,7 @@ const weatherLabels = {
     locationTimedOut: "స్థాన గుర్తింపుకు ఎక్కువ సమయం పట్టింది. మళ్లీ ప్రయత్నించండి.",
     locationProviderError: "ఇప్పుడు మీ స్థానాన్ని గుర్తించలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
     locationDetected: "వాతావరణ స్థానం నవీకరించబడింది:",
+    currentLocation: "ప్రస్తుత స్థానం",
     back: "డాష్‌బోర్డ్‌కు తిరిగి వెళ్ళండి",
     rainfall: "వర్షం",
   },
@@ -190,6 +194,7 @@ const weatherLabels = {
     locationTimedOut: "இருப்பிடத்தைக் கண்டறிய நேரம் முடிந்தது. மீண்டும் முயற்சிக்கவும்.",
     locationProviderError: "இப்போது உங்கள் இருப்பிடத்தை அடையாளம் காண முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
     locationDetected: "வானிலை இருப்பிடம் புதுப்பிக்கப்பட்டது:",
+    currentLocation: "தற்போதைய இடம்",
     back: "டாஷ்போர்டுக்குத் திரும்பு",
     rainfall: "மழை",
   },
@@ -224,6 +229,7 @@ const weatherLabels = {
     locationTimedOut: "ലൊക്കേഷൻ കണ്ടെത്താൻ കൂടുതൽ സമയം എടുത്തു. വീണ്ടും ശ്രമിക്കുക.",
     locationProviderError: "ഇപ്പോൾ നിങ്ങളുടെ സ്ഥലം തിരിച്ചറിയാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.",
     locationDetected: "കാലാവസ്ഥാ സ്ഥലം പുതുക്കി:",
+    currentLocation: "നിലവിലെ സ്ഥലം",
     back: "ഡാഷ്ബോർഡിലേക്ക് മടങ്ങുക",
     rainfall: "മഴ",
   },
@@ -904,40 +910,16 @@ function App() {
     }
 
     setLocationLoading(true);
-    navigator.geolocation.getCurrentPosition(async (position) => {
+    navigator.geolocation.getCurrentPosition((position) => {
       const { latitude: lat, longitude: lon } = position.coords;
-      try {
-        const url = new URL(`${API_BASE_URL}/features/location/geo`);
-        url.searchParams.set("lat", String(lat));
-        url.searchParams.set("lon", String(lon));
-        const response = await fetchWithTimeout(url);
-        let data;
-        try {
-          data = await response.json();
-        } catch {
-          throw new Error(wt.locationProviderError);
-        }
-        if (!response.ok
-          || typeof data?.district !== "string"
-          || !data.district
-          || typeof data?.state !== "string"
-          || data.source !== "OpenStreetMap Nominatim") {
-          throw new Error(data?.error || wt.locationProviderError);
-        }
-
-        const detectedDistrict = data.district;
-        setUserLocation({ lat, lon });
-        setDistrict(detectedDistrict);
-        setDetectedPlace(detectedDistrict);
-        setLocationMessage(`${wt.locationDetected} ${detectedDistrict}${data.state ? `, ${data.state}` : ""}`);
-        if (!loggedIn) {
-          fetchWeather({ lat, lon, district: detectedDistrict });
-        }
-      } catch {
-        setLocationError(wt.locationProviderError);
-      } finally {
-        setLocationLoading(false);
+      const currentCoordinates = { lat, lon };
+      setUserLocation(currentCoordinates);
+      setDetectedPlace(wt.currentLocation);
+      setLocationMessage(`${wt.locationDetected} ${wt.currentLocation}`);
+      if (!loggedIn) {
+        fetchWeather({ ...currentCoordinates, district: wt.currentLocation });
       }
+      setLocationLoading(false);
     }, (error) => {
       if (error.code === 1) {
         setLocationError(wt.locationPermissionDenied);
@@ -949,7 +931,7 @@ function App() {
       setLocationLoading(false);
     }, {
       enableHighAccuracy: false,
-      timeout: 10000,
+      timeout: 20000,
       maximumAge: 300000,
     });
   }
@@ -2036,7 +2018,7 @@ function App() {
             </button>
             <div>
               <h2>{wt.weather}</h2>
-              <p>{weatherData?.district || district}</p>
+              <p>{detectedPlace || weatherData?.district || district}</p>
             </div>
           </header>
 
@@ -2104,7 +2086,7 @@ function App() {
             {weatherData && (
               <>
                 <div className="weather-meta">
-                  <span><b>{wt.location}:</b> {weatherData.district}</span>
+                  <span><b>{wt.location}:</b> {detectedPlace || weatherData.district || district}</span>
                   <span><b>{wt.date}:</b> {new Intl.DateTimeFormat(weatherLocale, {
                     timeZone: "Asia/Kolkata",
                     weekday: "long",
