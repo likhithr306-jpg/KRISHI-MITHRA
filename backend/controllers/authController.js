@@ -1,7 +1,7 @@
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const axios = require("axios");
+const crypto = require("crypto");
 
 // Register
 exports.register = async (req, res) => {
@@ -93,10 +93,10 @@ exports.register = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("Registration Error:", err.message);
+    console.error("Registration failed:", err.message);
     res.status(500).json({
       success: false,
-      message: err.message,
+      message: "Unable to register account",
     });
   }
 };
@@ -112,6 +112,12 @@ exports.login = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Phone or email and password are required",
+      });
+    }
+    if (!process.env.JWT_SECRET) {
+      return res.status(503).json({
+        success: false,
+        message: "Authentication is not configured on this server",
       });
     }
 
@@ -151,9 +157,10 @@ exports.login = async (req, res) => {
       user: safeUser,
     });
   } catch (err) {
+    console.error("Login failed:", err.message);
     res.status(500).json({
       success: false,
-      message: err.message,
+      message: "Unable to sign in",
     });
   }
 };
@@ -162,7 +169,16 @@ exports.login = async (req, res) => {
 exports.sendOTP = async (req, res) => {
   try {
     const { identifier } = req.body;
-    const cleanIdentifier = identifier.trim();
+    const cleanIdentifier = typeof identifier === "string" ? identifier.trim() : "";
+    if (!cleanIdentifier) {
+      return res.status(400).json({ success: false, message: "Phone or email is required" });
+    }
+    if (process.env.NODE_ENV === "production") {
+      return res.status(503).json({
+        success: false,
+        message: "SMS or email OTP delivery is not configured",
+      });
+    }
 
     const user = await User.findOne({
       $or: [
@@ -175,22 +191,22 @@ exports.sendOTP = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     user.otp = otp;
-    user.otpExpires = Date.now() + 600000; // 10 mins
+    user.otpExpires = Date.now() + 600000;
     await user.save();
 
-    console.log(`\n******************************************`);
-    console.log(`[AUTH] OTP for ${cleanIdentifier}: ${otp}`);
-    console.log(`******************************************\n`);
+    if (process.env.NODE_ENV !== "production") {
+      console.log(`[AUTH] Development OTP for ${cleanIdentifier}: ${otp}`);
+    }
 
     res.json({
       success: true,
-      message: "OTP generated successfully. Please check the backend console.",
-      debugOtp: otp
+      message: "Development OTP generated. An OTP delivery provider is required for production."
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error("OTP generation failed:", err.message);
+    res.status(500).json({ success: false, message: "Unable to generate OTP" });
   }
 };
 
@@ -198,7 +214,10 @@ exports.sendOTP = async (req, res) => {
 exports.verifyOTP = async (req, res) => {
   try {
     const { identifier, otp } = req.body;
-    const cleanIdentifier = identifier.trim();
+    const cleanIdentifier = typeof identifier === "string" ? identifier.trim() : "";
+    if (!cleanIdentifier || typeof otp !== "string" || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ success: false, message: "Valid identifier and 6-digit OTP are required" });
+    }
 
     const user = await User.findOne({
       $or: [
@@ -218,7 +237,8 @@ exports.verifyOTP = async (req, res) => {
 
     res.json({ success: true, message: "OTP verified. You can now set a new password." });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    console.error("OTP verification failed:", err.message);
+    res.status(500).json({ success: false, message: "Unable to verify OTP" });
   }
 };
 
@@ -226,7 +246,17 @@ exports.verifyOTP = async (req, res) => {
 exports.resetPassword = async (req, res) => {
   try {
     const { identifier, otp, newPassword } = req.body;
-    const cleanIdentifier = identifier.trim();
+    const cleanIdentifier = typeof identifier === "string" ? identifier.trim() : "";
+    if (!cleanIdentifier
+      || typeof otp !== "string"
+      || !/^\d{6}$/.test(otp)
+      || typeof newPassword !== "string"
+      || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid identifier, 6-digit OTP, and a password of at least 8 characters are required",
+      });
+    }
 
     const user = await User.findOne({
       $or: [
@@ -255,9 +285,10 @@ exports.resetPassword = async (req, res) => {
       message: "Password reset successful. Please login.",
     });
   } catch (err) {
+    console.error("Password reset failed:", err.message);
     res.status(500).json({
       success: false,
-      message: err.message,
+      message: "Unable to reset password",
     });
   }
 };

@@ -1,5 +1,9 @@
 const express = require("express");
 const router = express.Router();
+const requireAuth = require("../middleware/auth");
+const { createChatHandler } = require("../services/mithra");
+
+router.post("/ai/chat", requireAuth, createChatHandler());
 
 const districtCoordinates = {
   Bengaluru: { lat: 12.9716, lon: 77.5946 },

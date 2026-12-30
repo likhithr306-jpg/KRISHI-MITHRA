@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import LandingPage from "./pages/LandingPage";
+import { sendChat } from "./services/mithraChat";
 import "./App.css";
 
 const API_BASE_URL = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
@@ -483,7 +484,7 @@ function App() {
   const [theme, setTheme] = useState("Light");
   const [soilView, setSoilView] = useState("report"); // report or new-test
 
-  const themes = {
+  const themes = useMemo(() => ({
     Light: {
       "--cream": "#fbf9f1",
       "--soil": "#2c1810",
@@ -511,7 +512,7 @@ function App() {
       "--card-bg": "#fffaf0",
       "--text": "#4a2c2a"
     }
-  };
+  }), []);
 
   const translations = {
     English: { welcome: "Welcome Back", dashboard: "Dashboard", profile: "Profile", settings: "Settings", logout: "Logout", activeFarm: "ACTIVE FARM", weather: "LIVE WEATHER", progress: "FARM PROGRESS", finance: "FINANCE", newPlan: "Start New Farming Plan", ecosystem: "Farming Ecosystem", soilLab: "Soil Lab", mithraAi: "Mithra AI", market: "Market", rentals: "Rentals", schemes: "Schemes", diseaseLab: "Disease Lab", localSupport: "Local Support", journal: "Journal" },
@@ -548,7 +549,7 @@ function App() {
       document.body.style.backgroundColor = "var(--cream)";
       document.body.style.color = "var(--soil)";
     }
-  }, [theme]);
+  }, [theme, themes]);
 
   const [notifications, setNotifications] = useState(true);
   const [activeCategory, setActiveCategory] = useState("");
@@ -562,7 +563,6 @@ function App() {
   const [forecast, setForecast] = useState([]);
   const [hourlyForecast, setHourlyForecast] = useState([]);
   const [weatherData, setWeatherData] = useState(null);
-  const [weatherRequestKey, setWeatherRequestKey] = useState("");
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherStatus, setWeatherStatus] = useState("idle");
   const [locationLoading, setLocationLoading] = useState(false);
@@ -570,7 +570,6 @@ function App() {
   const [locationMessage, setLocationMessage] = useState("");
   const [schemeData, setSchemeData] = useState([]);
   const [marketplaceData, setMarketplaceData] = useState([]);
-  const [marketTrends, setMarketTrends] = useState(null);
   const [marketPriceData, setMarketPriceData] = useState(null);
   const [marketLoading, setMarketLoading] = useState(false);
   const [marketError, setMarketError] = useState("");
@@ -583,8 +582,10 @@ function App() {
   const [journalCategory, setJournalCategory] = useState("Task");
   const [journalAmount, setJournalAmount] = useState("");
   const [journalNotes, setJournalNotes] = useState("");
+  const [journalError, setJournalError] = useState("");
   const [chatMessages, setChatMessages] = useState([{ role: "assistant", text: "Hello! I am Mithra, your AI Farming Buddy." }]);
   const [userInput, setUserInput] = useState("");
+  const [chatSending, setChatSending] = useState(false);
   const [userLocation, setUserLocation] = useState(null);
   const [detectedPlace, setDetectedPlace] = useState("");
 
@@ -716,37 +717,54 @@ function App() {
   useEffect(() => {
     const savedUser = localStorage.getItem("farmer");
     if (savedUser) {
-      const user = JSON.parse(savedUser);
-      setFarmerName(user.name); setPhone(user.phone); setSelectedCrop(user.activeCrop || "");
-      setCurrentStage(user.currentStage || "Setup"); setCompleted(user.completedTasks || {});
-      setDistrict(user.district || "Udupi"); setSoilType(user.soilType || "Red Soil");
-      if (user.lat && user.lon) setUserLocation({ lat: user.lat, lon: user.lon });
-      setLoggedIn(true); setShowLanding(false);
+      queueMicrotask(() => {
+        const user = JSON.parse(savedUser);
+        setFarmerName(user.name); setPhone(user.phone); setSelectedCrop(user.activeCrop || "");
+        setCurrentStage(user.currentStage || "Setup"); setCompleted(user.completedTasks || {});
+        setDistrict(user.district || "Udupi"); setSoilType(user.soilType || "Red Soil");
+        if (user.lat && user.lon) setUserLocation({ lat: user.lat, lon: user.lon });
+        setLoggedIn(true); setShowLanding(false);
+      });
     }
+
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    fetch(`${API_BASE_URL}/user/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!data.success || !data.user) return;
+      localStorage.setItem("farmer", JSON.stringify(data.user));
+      setFarmerName(data.user.name);
+      setPhone(data.user.phone);
+      setSelectedCrop(data.user.activeCrop || "");
+      setCurrentStage(data.user.currentStage || "Setup");
+      setCompleted(data.user.completedTasks || {});
+      setDistrict(data.user.district || "Udupi");
+      setSoilType(data.user.soilType || "Red Soil");
+      if (data.user.lat && data.user.lon) setUserLocation({ lat: data.user.lat, lon: data.user.lon });
+      setLoggedIn(true);
+      setShowLanding(false);
+    }).catch((error) => console.warn("Could not refresh authenticated profile:", error.message));
   }, []);
 
-  useEffect(() => {
-    let interval;
-    if (loggedIn) {
-      fetchWeather();
-      fetchMarketplace(district);
-      fetchSchemes();
-      fetchRentals();
-      fetchJournal();
-      // Update weather every 30 minutes
-      interval = setInterval(fetchWeather, 30 * 60 * 1000);
-    }
-    return () => clearInterval(interval);
-  }, [loggedIn, district, userLocation]);
-
-  async function fetchJournal() {
+  const fetchJournal = useCallback(async () => {
     if (guestMode) return;
+    setJournalError("");
     try {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/user/journal/${phone}`);
+      const token = localStorage.getItem("token");
+      const res = await fetchWithTimeout(`${API_BASE_URL}/user/journal`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Unable to load journal");
       const data = await res.json();
       if (data.success) setJournalEntries(data.data);
-    } catch (e) {}
-  }
+    } catch (error) {
+      setJournalError(error.message);
+    }
+  }, [guestMode]);
 
   async function addJournalEntry() {
     if (!journalActivity) return alert("Please enter an activity");
@@ -767,18 +785,25 @@ function App() {
     }
 
     try {
+      const token = localStorage.getItem("token");
       const res = await fetch(`${API_BASE_URL}/user/journal`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, activity: journalActivity, category: journalCategory, amount: journalAmount || 0, notes: journalNotes }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ activity: journalActivity, category: journalCategory, amount: journalAmount || 0, notes: journalNotes }),
       });
+      if (!res.ok) throw new Error("Unable to save journal entry");
       const data = await res.json();
       if (data.success) {
         alert("Entry saved to your digital diary!");
         setJournalActivity(""); setJournalAmount(""); setJournalNotes("");
         fetchJournal();
       }
-    } catch (e) {}
+    } catch (error) {
+      alert(error.message);
+    }
   }
 
   const soilAnalysisData = {
@@ -831,9 +856,8 @@ function App() {
     return `district:${targetDistrict.toLowerCase()}`;
   }
 
-  function applyWeatherData(data, requestKey) {
+  function applyWeatherData(data) {
     setWeatherData(data);
-    setWeatherRequestKey(requestKey);
     setWeather({
       ...data.current,
       temperature_2m: data.current.temperature,
@@ -856,23 +880,18 @@ function App() {
     return null;
   }
 
-  async function fetchWeather(location = {}) {
+  const fetchWeather = useCallback(async (location = {}) => {
     const targetDistrict = location.district || district;
     const coordinates = Number.isFinite(location.lat) && Number.isFinite(location.lon)
       ? { lat: location.lat, lon: location.lon }
       : userLocation;
     const requestKey = getWeatherRequestKey(targetDistrict, coordinates);
     const cachedData = readWeatherCache(requestKey);
-    const inMemoryData = weatherRequestKey === requestKey && isValidWeatherPayload(weatherData)
-      ? weatherData
-      : null;
 
     if (cachedData) {
-      applyWeatherData(cachedData, requestKey);
+      applyWeatherData(cachedData);
       setWeatherStatus("cached");
-    } else if (inMemoryData) {
-      setWeatherStatus("cached");
-    } else if (weatherRequestKey !== requestKey) {
+    } else {
       setWeatherData(null);
       setWeather(null);
       setHourlyForecast([]);
@@ -887,7 +906,7 @@ function App() {
         throw new Error(wt.unavailable);
       }
 
-      applyWeatherData(data, requestKey);
+      applyWeatherData(data);
       try {
         localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ requestKey, data }));
       } catch (error) {
@@ -897,9 +916,8 @@ function App() {
         ? "cached"
         : "live");
     } catch {
-      const fallbackData = cachedData || inMemoryData;
-      if (fallbackData) {
-        applyWeatherData(fallbackData, requestKey);
+      if (cachedData) {
+        applyWeatherData(cachedData);
         setWeatherStatus("cached");
       } else {
         setWeatherData(null);
@@ -911,7 +929,22 @@ function App() {
     } finally {
       setWeatherLoading(false);
     }
-  }
+  }, [district, userLocation, wt]);
+
+  useEffect(() => {
+    let interval;
+    if (loggedIn) {
+      queueMicrotask(() => {
+        fetchWeather();
+        fetchMarketplace(district);
+        fetchSchemes();
+        fetchRentals();
+        fetchJournal();
+      });
+      interval = setInterval(() => fetchWeather(), 30 * 60 * 1000);
+    }
+    return () => clearInterval(interval);
+  }, [loggedIn, district, userLocation, fetchJournal, fetchWeather]);
 
   function detectWeatherLocation() {
     setLocationError("");
@@ -995,7 +1028,6 @@ function App() {
         throw new Error("Market API returned an invalid response.");
       }
       setMarketplaceData(data.data);
-      setMarketTrends(data.trends);
       setMarketPriceData(data);
       setBuyersAreSimulated(data.buyersAreSimulated);
     } catch (error) {
@@ -1011,7 +1043,9 @@ function App() {
       const res = await fetchWithTimeout(`${API_BASE_URL}/features/schemes`);
       const data = await res.json();
       if (data.success) setSchemeData(data.data);
-    } catch (e) {}
+    } catch (error) {
+      console.warn("Could not load schemes:", error.message);
+    }
   }
 
   async function fetchRentals() {
@@ -1019,19 +1053,27 @@ function App() {
       const res = await fetchWithTimeout(`${API_BASE_URL}/features/rental`);
       const data = await res.json();
       if (data.success) setRentalData(data.data);
-    } catch (e) {}
+    } catch (error) {
+      console.warn("Could not load rentals:", error.message);
+    }
   }
 
   async function syncProgress(crop, stage, tasks) {
     if (guestMode) return;
     if (!loggedIn || !phone) return;
     try {
+      const token = localStorage.getItem("token");
       await fetch(`${API_BASE_URL}/user/update-progress`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, activeCrop: crop, currentStage: stage, completedTasks: tasks }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ activeCrop: crop, currentStage: stage, completedTasks: tasks }),
       });
-    } catch (e) {}
+    } catch (error) {
+      alert(error.message || "Unable to send OTP");
+    }
   }
 
   function getUserLocation() {
@@ -1095,9 +1137,11 @@ function App() {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/send-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifier: phone }) });
       const data = await res.json();
-      if (data.success) { setRecoveryStep(2); alert("OTP Generated! Check your phone/console."); }
+      if (data.success) { setRecoveryStep(2); alert("Development OTP generated. Real SMS delivery is not configured."); }
       else alert(data.message);
-    } catch (e) {}
+    } catch (error) {
+      alert(error.message || "Unable to verify OTP");
+    }
   }
 
   async function verifyOTP() {
@@ -1106,7 +1150,9 @@ function App() {
       const data = await res.json();
       if (data.success) { setRecoveryStep(3); alert(data.message); }
       else alert(data.message);
-    } catch (e) {}
+    } catch (error) {
+      alert(error.message || "Unable to reset password");
+    }
   }
 
   async function handleReset() {
@@ -1115,10 +1161,15 @@ function App() {
       const data = await res.json();
       if (data.success) { alert("Success! Password changed."); setAuthMode("login"); setRecoveryStep(1); setOtp(""); setPassword(""); }
       else alert(data.message);
-    } catch (e) {}
+    } catch (error) {
+      alert(error.message || "Unable to reset password");
+    }
   }
 
   const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const recognitionRef = useRef(null);
+  const utteranceRef = useRef(null);
 
   const langCodes = {
     English: "en-IN", Kannada: "kn-IN", Hindi: "hi-IN",
@@ -1126,18 +1177,51 @@ function App() {
   };
 
   const speak = (text) => {
+    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = langCodes[language] || "en-IN";
+    utterance.onstart = () => setIsSpeaking(true);
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    utteranceRef.current = utterance;
     window.speechSynthesis.speak(utterance);
   };
 
+  const stopSpeaking = () => {
+    window.speechSynthesis.cancel();
+    utteranceRef.current = null;
+    setIsSpeaking(false);
+  };
+
+  const stopListening = () => {
+    if (recognitionRef.current) {
+      recognitionRef.current.onresult = null;
+      recognitionRef.current.onerror = null;
+      recognitionRef.current.onend = null;
+      recognitionRef.current.stop();
+      recognitionRef.current = null;
+    }
+    setIsListening(false);
+  };
+
+  const leaveMithra = () => {
+    stopSpeaking();
+    stopListening();
+    setScreen("dashboard");
+  };
+
   const startListening = () => {
+    if (isListening) {
+      stopListening();
+      return;
+    }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       alert("Voice recognition not supported in this browser.");
       return;
     }
     const recognition = new SpeechRecognition();
+    recognitionRef.current = recognition;
     recognition.lang = langCodes[language] || "en-IN";
     recognition.start();
     setIsListening(true);
@@ -1146,41 +1230,57 @@ function App() {
       const transcript = event.results[0][0].transcript;
       setUserInput(transcript);
       setIsListening(false);
+      recognitionRef.current = null;
     };
 
-    recognition.onerror = () => setIsListening(false);
-    recognition.onend = () => setIsListening(false);
+    recognition.onerror = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
   };
 
+  useEffect(() => {
+    if (screen !== "ai") {
+      window.speechSynthesis?.cancel();
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
+    }
+  }, [screen]);
+
+  useEffect(() => () => {
+    window.speechSynthesis?.cancel();
+    if (recognitionRef.current) recognitionRef.current.stop();
+  }, []);
+
   async function handleChat() {
-    if (!userInput.trim()) return;
     const msg = userInput.trim();
-    const newMsgs = [...chatMessages, { role: "user", text: msg }];
-    setChatMessages(newMsgs);
-    setUserInput("");
+    if (!msg || chatSending) return;
 
-    setTimeout(() => {
-      let reply = "I am Mithra, your farming buddy. I am still learning, but I can help you with crops, weather, and market prices! Can you be more specific?";
-      const input = msg.toLowerCase();
-
-      // Knowledge Base
-      if (input.includes("paddy")) reply = "Paddy (Rice) is a major crop in Karnataka. It requires standing water and a warm climate. Best varieties: Jaya, IR-64. Ensure your field has good clay content!";
-      else if (input.includes("ragi")) reply = "Ragi (Finger Millet) is highly nutritious and drought-resistant. It's the staple of South Karnataka. Best sown in July-August. Prices are currently peak!";
-      else if (input.includes("tomato")) reply = "Tomatoes need well-drained soil and regular monitoring for pests like leaf miners. Prices fluctuate often, check the 'Market' section for live trends.";
-      else if (input.includes("banana")) reply = "Bananas are year-round crops. Ensure high potassium in soil. Watch out for 'Bunchy Top' virus. Market demand is currently stable.";
-      else if (input.includes("weather") || input.includes("rain")) reply = `Currently in ${district}, the temperature is ${weather?.temperature_2m ?? '--'}°C. Always check the '7-Day Outlook' before applying fertilizers!`;
-      else if (input.includes("market") || input.includes("price")) reply = "The Market Index shows a 12% rise in demand for organic pulses. Ragi and Paddy are the top-selling crops this week. Check the analytics graph for details.";
-      else if (input.includes("soil") || input.includes("npk")) reply = `Based on your profile, you have ${soilType}. You should maintain an Organic Matter level above 4.5% for the best yield. See the 'Soil Lab' for your full report.`;
-      else if (input.includes("fertilizer") || input.includes("urea")) reply = "Always apply fertilizers based on your soil test report. For most cereals, a balanced NPK ratio of 4:2:1 is recommended. Avoid over-using Urea during heavy rain.";
-      else if (input.includes("tractor") || input.includes("rent")) reply = "You can rent Mahindra Tractors, JCBs, and even Drones in our 'Rental Hub'. We have 10+ certified vendors available now.";
-      else if (input.includes("scheme") || input.includes("pm-kisan")) reply = "The PM-KISAN scheme provides ₹6,000 yearly. You can apply directly through our 'Schemes' portal. Also check for 'Raitha Vidya Nidhi' scholarships!";
-      else if (input.includes("hello") || input.includes("hi")) reply = `Hello ${farmerName}! I am Mithra. How is your ${selectedCrop || 'farm'} doing today?`;
-      else if (input.includes("profit") || input.includes("money")) reply = `For ${selectedCrop || 'your farm'}, we have projected a healthy profit margin. Check the '🏦 Finance' section for your detailed Money Plan.`;
-      else if (input.includes("pest") || input.includes("insect")) reply = "Identify the pest first! For common aphids, Neem Oil spray is effective. For major outbreaks, consult a local agronomist via our 'Assistant' details.";
-
-      setChatMessages([...newMsgs, { role: "assistant", text: reply }]);
-      speak(reply);
-    }, 800);
+    const addMessage = (entry) => setChatMessages((current) => [...current, entry]);
+    await sendChat({
+      url: `${API_BASE_URL}/features/ai/chat`,
+      token: localStorage.getItem("token"),
+      message: msg,
+      language,
+      history: chatMessages,
+      onStart: () => {
+        addMessage({ role: "user", text: msg });
+        setUserInput("");
+        setChatSending(true);
+      },
+      onReply: (reply) => {
+        addMessage({ role: "assistant", text: reply });
+        speak(reply);
+      },
+      onFail: (text) => addMessage({ role: "assistant", text, error: true }),
+      onDone: () => setChatSending(false),
+    });
   }
 
   const markDone = (item) => {
@@ -1251,7 +1351,6 @@ function App() {
     setAnalyzing(false);
     setWeather(null);
     setWeatherData(null);
-    setWeatherRequestKey("");
     setHourlyForecast([]);
     setForecast([]);
     setWeatherStatus("idle");
@@ -1303,7 +1402,6 @@ function App() {
     setAnalyzing(false);
     setWeather(null);
     setWeatherData(null);
-    setWeatherRequestKey("");
     setHourlyForecast([]);
     setForecast([]);
     setWeatherStatus("idle");
@@ -1727,7 +1825,7 @@ function App() {
           <div style={{ padding: '30px' }}>
             <div className="assistant-reply" style={{ background: '#ebf8ff', borderLeft: '8px solid #2b6cb0', textAlign: 'left', marginBottom: '25px' }}>
               <h3 style={{ margin: '0 0 10px 0', color: '#2b6cb0' }}>Your Local RSK: {taluk} Division</h3>
-              <p style={{ fontSize: '14px', margin: 0 }}>Verified Government Service Center for {district} District.</p>
+              <p style={{ fontSize: '14px', margin: 0 }}>Reference information for {district} District — sample contacts and broadcasts are not live-verified.</p>
             </div>
 
             <div className="dashboard-grid">
@@ -1758,6 +1856,7 @@ function App() {
 
             <div className="assistant-reply" style={{ marginTop: '20px', textAlign: 'left' }}>
               <h4 style={{ margin: '0 0 10px 0', color: '#2b6cb0' }}>🔔 Local Broadcasts from {taluk} RSK</h4>
+              <p style={{ fontSize: '12px', color: '#92400e' }}>Demo / unverified broadcasts — confirm availability with the local office.</p>
               <ul style={{ paddingLeft: '20px', margin: 0, fontSize: '13px', lineHeight: '1.8' }}>
                 <li><b>Seed Distribution:</b> High-yield Paddy seeds available for Kharif season at 50% subsidy.</li>
                 <li><b>Soil Testing:</b> New mobile soil testing van visiting {village || 'your area'} next Tuesday.</li>
@@ -1798,6 +1897,7 @@ function App() {
 
             {/* List of Entries */}
             <h4 style={{ textAlign: 'left', color: '#666' }}>Recent History</h4>
+            {journalError && <p role="alert" style={{ color: '#b91c1c' }}>{journalError}</p>}
             <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
               {journalEntries.length === 0 ? (
                 <p style={{ color: '#aaa', fontStyle: 'italic', padding: '20px' }}>No records yet. Start writing your farming story today!</p>
@@ -1829,7 +1929,7 @@ function App() {
         <div className="card" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
           <div style={{ background: '#276749', color: 'white', padding: '30px 20px', textAlign: 'center' }}>
             <h2 style={{ color: 'white', margin: 0 }}>🔍 Mithra Disease Diagnosis Lab</h2>
-            <p style={{ opacity: 0.8, fontSize: '14px' }}>AI-Powered Crop Health Analysis</p>
+            <p style={{ opacity: 0.8, fontSize: '14px' }}>Demo / sample analysis — not a verified disease diagnosis</p>
           </div>
 
           <div style={{ padding: '30px' }}>
@@ -1860,8 +1960,8 @@ function App() {
             {analyzing && (
               <div style={{ textAlign: 'center', padding: '40px' }}>
                 <div style={{ fontSize: '40px', marginBottom: '20px', animation: 'spin 2s linear infinite' }}>⚙️</div>
-                <h3>Mithra AI is Scanning...</h3>
-                <p>Comparing patterns against 50,000+ agricultural disease records.</p>
+                <h3>Preparing a demo analysis…</h3>
+                <p>This interface does not send the image to a validated disease model.</p>
                 <div style={{ width: '100%', height: '10px', background: '#eee', borderRadius: '5px', marginTop: '20px', overflow: 'hidden' }}>
                    <div style={{ width: '60%', height: '100%', background: '#3d6b35' }}></div>
                 </div>
@@ -2252,8 +2352,8 @@ function App() {
       {screen === "soil" && (
         <div className="card" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
           <div style={{ background: '#3d6b35', color: 'white', padding: '20px', textAlign: 'center' }}>
-            <h2 style={{ color: 'white', margin: 0 }}>🔬 Professional Soil Lab</h2>
-            <p style={{ opacity: 0.8, fontSize: '12px' }}>Authorized Agricultural Testing Portal</p>
+            <h2 style={{ color: 'white', margin: 0 }}>🔬 Soil Report</h2>
+            <p style={{ opacity: 0.8, fontSize: '12px' }}>Sample / illustrative data — no laboratory test is submitted</p>
           </div>
 
           <div style={{ padding: '20px' }}>
@@ -2344,9 +2444,9 @@ function App() {
                 <div className="dashboard-card" style={{ marginBottom: '20px', borderLeft: '6px solid #3d6b35' }}>
                   <div style={{ fontSize: '32px', marginBottom: '10px' }}>🚚</div>
                   <h4>Soil Sample Pickup Service</h4>
-                  <p style={{ fontSize: '13px', color: '#666' }}>A Mithra Agent will visit your farm in {village || district} to collect soil samples and deliver them to the district lab.</p>
+                  <p style={{ fontSize: '13px', color: '#666' }}>Demo request only — no collection is booked and no agent is dispatched.</p>
                   <button
-                    onClick={() => alert(`Pickup request registered for ${farmerName} in ${village || taluk}. Our agent will call you within 24 hours.`)}
+                    onClick={() => alert("Demo only: no soil pickup has been booked. Contact a verified local soil testing laboratory directly.")}
                     style={{ width: '100%', marginTop: '10px' }}
                   >
                     Request Collection
@@ -2398,7 +2498,11 @@ function App() {
             <h2 style={{ margin: 0 }}>🤖 Talk to Mithra</h2>
             <select
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              onChange={(e) => {
+                stopSpeaking();
+                stopListening();
+                setLanguage(e.target.value);
+              }}
               style={{ width: 'auto', padding: '5px 10px', fontSize: '12px', marginTop: 0 }}
             >
               {Object.keys(translations).map(lang => (
@@ -2424,6 +2528,7 @@ function App() {
                 </span>
               </div>
             ))}
+            {chatSending && <div role="status" style={{ margin: '15px 0' }}>Mithra is thinking…</div>}
           </div>
 
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -2455,12 +2560,27 @@ function App() {
             />
             <button
               onClick={handleChat}
+              disabled={chatSending}
               style={{ padding: '12px 25px', margin: 0 }}
             >
               Send
             </button>
+            <button
+              type="button"
+              onClick={stopSpeaking}
+              disabled={!isSpeaking}
+              style={{
+                padding: '12px 16px',
+                margin: 0,
+                background: isSpeaking ? '#b91c1c' : '#d1d5db',
+                color: isSpeaking ? 'white' : '#6b7280',
+              }}
+              title="Stop Mithra speaking"
+            >
+              Stop
+            </button>
           </div>
-          <button onClick={() => setScreen("dashboard")} style={{ marginTop: '20px', width: '100%', background: '#2c3e50' }}>Back to Dashboard</button>
+          <button onClick={leaveMithra} style={{ marginTop: '20px', width: '100%', background: '#2c3e50' }}>Back to Dashboard</button>
         </div>
       )}
 
@@ -2691,7 +2811,10 @@ function App() {
 
       {screen === "rental" && (
         <div className="card">
-          <h2>🚜 Verified Equipment Rentals</h2>
+          <h2>🚜 Rental Listings</h2>
+          <p role="note" style={{ color: '#92400e', background: '#fffbeb', padding: '10px', borderRadius: '8px' }}>
+            Demo / sample listings — vendors, prices, and availability are not verified.
+          </p>
           <div className="dashboard-grid">
             {rentalData.map((it, i) => (
               <div key={i} className="dashboard-card" style={{ textAlign: 'left' }}>
@@ -2699,7 +2822,7 @@ function App() {
                 <h3>{it.item}</h3><p><b>{it.price}</b></p><small>{it.vendor} | {it.location}</small>
                 <div style={{ display: 'flex', gap: '5px', marginTop: '10px' }}>
                   <button onClick={() => window.open(`tel:${it.contact}`)} style={{ flex: 1, padding: '8px', fontSize: '12px' }}>📞 Call</button>
-                  <button onClick={() => alert("Booking request sent!")} style={{ flex: 1, padding: '8px', fontSize: '12px', background: '#f2a832' }}>Book Now</button>
+                  <button onClick={() => alert("Demo only: no booking or rental request has been sent.")} style={{ flex: 1, padding: '8px', fontSize: '12px', background: '#f2a832' }}>Demo Booking</button>
                 </div>
               </div>
             ))}
@@ -2711,6 +2834,9 @@ function App() {
       {screen === "schemes" && (
         <div className="card">
           <h2>🏛 Schemes & Subsidies</h2>
+          <p role="note" style={{ color: '#92400e', background: '#fffbeb', padding: '10px', borderRadius: '8px' }}>
+            Static reference list — status and eligibility may change. Verify with the official source.
+          </p>
           <div className="dashboard-grid">
             {schemeData.map(s => (
               <div key={s.name} className="dashboard-card" style={{ textAlign: 'left', borderTop: `5px solid ${s.status==='Upcoming'?'#f2a832':'#3d6b35'}` }}>

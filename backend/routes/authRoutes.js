@@ -8,11 +8,15 @@ const {
   verifyOTP,
   resetPassword,
 } = require("../controllers/authController");
+const createRateLimiter = require("../middleware/rateLimit");
 
-router.post("/register", register);
-router.post("/login", login);
-router.post("/send-otp", sendOTP);
-router.post("/verify-otp", verifyOTP);
-router.post("/reset-password", resetPassword);
+const authLimiter = createRateLimiter({ windowMs: 60_000, limit: 10, keyPrefix: "auth" });
+const otpLimiter = createRateLimiter({ windowMs: 60_000, limit: 5, keyPrefix: "otp" });
+
+router.post("/register", authLimiter, register);
+router.post("/login", authLimiter, login);
+router.post("/send-otp", otpLimiter, sendOTP);
+router.post("/verify-otp", otpLimiter, verifyOTP);
+router.post("/reset-password", otpLimiter, resetPassword);
 
 module.exports = router;
