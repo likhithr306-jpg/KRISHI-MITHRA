@@ -21,6 +21,19 @@ exports.register = async (req, res) => {
       lon
     } = req.body;
 
+    if (typeof name !== "string" || name.trim().length < 2) {
+      return res.status(400).json({ success: false, message: "A valid name is required" });
+    }
+    if (typeof phone !== "string" || !/^\d{10}$/.test(phone.trim())) {
+      return res.status(400).json({ success: false, message: "A 10-digit phone number is required" });
+    }
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters" });
+    }
+    if (email && (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) {
+      return res.status(400).json({ success: false, message: "A valid email address is required" });
+    }
+
     const checkQuery = [{ phone }];
     if (email && email.trim() !== "") {
       checkQuery.push({ email: email.trim().toLowerCase() });
@@ -59,12 +72,25 @@ exports.register = async (req, res) => {
     }
 
     const user = await User.create(userData);
-    console.log(`✅ New user registered: ${name} (${phone}) at ${lat},${lon}`);
-
     res.status(201).json({
       success: true,
       message: "Registration successful",
-      user,
+      user: {
+        _id: user._id,
+        name: user.name,
+        phone: user.phone,
+        email: user.email,
+        district: user.district,
+        taluk: user.taluk,
+        village: user.village,
+        soilType: user.soilType,
+        landSize: user.landSize,
+        lat: user.lat,
+        lon: user.lon,
+        activeCrop: user.activeCrop,
+        currentStage: user.currentStage,
+        completedTasks: user.completedTasks,
+      },
     });
   } catch (err) {
     console.error("Registration Error:", err.message);
@@ -78,10 +104,16 @@ exports.register = async (req, res) => {
 // Login
 exports.login = async (req, res) => {
   try {
-    const { identifier, password } = req.body;
-    const cleanIdentifier = identifier ? identifier.trim() : "";
+    const identifier = req.body.identifier || req.body.phone;
+    const { password } = req.body;
+    const cleanIdentifier = typeof identifier === "string" ? identifier.trim() : "";
 
-    console.log(`[AUTH] Login attempt for: ${cleanIdentifier}`);
+    if (!cleanIdentifier || typeof password !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Phone or email and password are required",
+      });
+    }
 
     const user = await User.findOne({
       $or: [
@@ -108,14 +140,15 @@ exports.login = async (req, res) => {
 
     const token = jwt.sign(
       { id: user._id },
-      "krishi_secret_key",
+      process.env.JWT_SECRET,
       { expiresIn: "7d" }
     );
 
+    const safeUser = await User.findById(user._id).select("-password -otp -otpExpires");
     res.json({
       success: true,
       token,
-      user,
+      user: safeUser,
     });
   } catch (err) {
     res.status(500).json({

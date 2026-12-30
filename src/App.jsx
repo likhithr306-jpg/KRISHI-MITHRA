@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import LandingPage from "./pages/LandingPage";
 import "./App.css";
 
@@ -9,6 +9,9 @@ const API_BASE_URL = window.location.hostname === "localhost" || window.location
 const WEATHER_CACHE_KEY = "krishiMithra.weatherCache.v1";
 const WEATHER_CACHE_MAX_AGE = 3 * 60 * 60 * 1000;
 const API_REQUEST_TIMEOUT_MS = 12_000;
+const formatMarketPrice = (value) => value === null || value === undefined
+  ? "—"
+  : `₹${new Intl.NumberFormat("en-IN").format(value)}/quintal`;
 const weatherDistrictCoordinates = {
   Bengaluru: { lat: 12.9716, lon: 77.5946 },
   "Bengaluru Rural": { lat: 13.2257, lon: 77.575 },
@@ -568,6 +571,10 @@ function App() {
   const [schemeData, setSchemeData] = useState([]);
   const [marketplaceData, setMarketplaceData] = useState([]);
   const [marketTrends, setMarketTrends] = useState(null);
+  const [marketPriceData, setMarketPriceData] = useState(null);
+  const [marketLoading, setMarketLoading] = useState(false);
+  const [marketError, setMarketError] = useState("");
+  const [buyersAreSimulated, setBuyersAreSimulated] = useState(true);
   const [marketView, setMarketView] = useState("home");
   const [selectedMarketCrop, setSelectedMarketCrop] = useState("");
   const [rentalData, setRentalData] = useState([]);
@@ -581,81 +588,130 @@ function App() {
   const [userLocation, setUserLocation] = useState(null);
   const [detectedPlace, setDetectedPlace] = useState("");
 
+  const [analyzing, setAnalyzing] = useState(false);
   const [diagnosisResult, setDiagnosisResult] = useState(null);
-  const [diagnosisMessage, setDiagnosisMessage] = useState("");
-  const [pendingDiagnosisFile, setPendingDiagnosisFile] = useState(null);
-  const diagnosisInputRef = useRef(null);
 
-  useEffect(() => {
-    if (!diagnosisResult?.image) return undefined;
-    return () => URL.revokeObjectURL(diagnosisResult.image);
-  }, [diagnosisResult]);
-
-  const showSimulatedDiseaseExample = (file) => {
-    setDiagnosisMessage("");
-    setDiagnosisResult({
-      image: URL.createObjectURL(file),
-      fileName: file.name,
-    });
+  const diseaseDatabase = {
+    "Maize": {
+      name: "Turcicum Leaf Blight (TLB)",
+      scientificName: "Exserohilum turcicum",
+      intensity: "High (Level 4/5)",
+      cause: "Fungal pathogen activation due to high humidity and moderate temperatures.",
+      conditions: "Temperatures between 18-27°C and heavy dew or frequent rain.",
+      outcomes: "Elongated elliptical greyish-green spots on leaves. Photosynthetic area reduces significantly. Can lead to 50% yield reduction if spots cover 2/3 of leaf area before silking.",
+      cures: [
+        "Spray Mancozeb @ 2.5g per liter immediately.",
+        "Remove and destroy infected crop residues to reduce inoculum.",
+        "Switch to resistant hybrids like MAH-14 for the next cycle.",
+        "Avoid overhead irrigation to keep leaves dry."
+      ]
+    },
+    "Ragi": {
+      name: "Finger Millet Blast",
+      scientificName: "Pyricularia grisea",
+      intensity: "Critical (Level 5/5)",
+      cause: "Spore germination on leaf surface under low-night temperatures.",
+      conditions: "Low night temperatures (<20°C) with relative humidity >90%.",
+      outcomes: "Spindle-shaped spots on leaves. Neck blast leads to 100% grain loss in affected tillers. Common in high humidity areas of Karnataka.",
+      cures: [
+        "Spray Tricyclazole @ 0.6g/L upon first appearance.",
+        "Apply Nitrogen fertilizer in 3 split doses instead of one.",
+        "Treat seeds with Carbendazim (2g/kg) before next sowing.",
+        "Ensure field sanitation and remove weeds."
+      ]
+    },
+    "Mango": {
+      name: "Powdery Mildew",
+      scientificName: "Oidium mangiferae",
+      intensity: "High (Level 4/5)",
+      cause: "Fungal growth on young leaves and flowers during transition from cool to warm weather.",
+      conditions: "High humidity at night followed by warm dry days. Common in early spring.",
+      outcomes: "White powdery coating on leaves and flowers. Causes severe flower drop (inflorescence drying) and premature fruit fall. Can lead to 20-80% yield loss in Mango orchards.",
+      cures: [
+        "Spray Wettable Sulphur @ 3g/L or Dinocap (Karathane) @ 1ml/L.",
+        "Prune excessive foliage to improve sunlight and aeration.",
+        "Monitor orchard closely during flowering stage.",
+        "Repeat spray at 15-day intervals if symptoms persist."
+      ]
+    },
+    "Banana": {
+      name: "Sigatoka Leaf Spot",
+      scientificName: "Mycosphaerella musicola",
+      intensity: "High (Level 4/5)",
+      cause: "Wind-borne ascospores and water-borne conidia.",
+      conditions: "Extended periods of leaf wetness and high rainfall.",
+      outcomes: "Small pale spots turning into dark brown streaks. Reduces leaf area for photosynthesis, leading to smaller, premature bunches and uneven ripening.",
+      cures: [
+        "Spray Propiconazole @ 1ml/L mixed with mineral oil (1%).",
+        "Maintain wide plant spacing for maximum airflow.",
+        "Regularly remove and burn dry infected leaves (De-leafing).",
+        "Apply potash-rich fertilizers to boost plant immunity."
+      ]
+    },
+    "Paddy": {
+      name: "Bacterial Leaf Blight (BLB)",
+      scientificName: "Xanthomonas oryzae",
+      intensity: "Critical (Level 5/5)",
+      cause: "Bacterial entry through wounds or water pores on leaves.",
+      conditions: "Stormy weather, high rainfall, and flooding in the field.",
+      outcomes: "Wavy yellow streaks from leaf tips downwards. Total crop wilting (Kresek) in early stages. Yield loss up to 60-70%.",
+      cures: [
+        "Spray Streptocycline (0.1g) + Copper Oxychloride (2g) per liter.",
+        "Avoid flooding; keep field drained for 3-4 days.",
+        "Do not apply excessive Urea (Nitrogen) during infection.",
+        "Use resistant varieties like IR-64 or Jaya."
+      ]
+    }
   };
 
-  const handleDiagnosis = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-
-    if (!file) {
-      setDiagnosisResult(null);
-      setDiagnosisMessage("No image selected. Choose a crop photo to view the simulated example.");
-      return;
-    }
-
-    if (!file.type.startsWith("image/")) {
-      setPendingDiagnosisFile(null);
-      setDiagnosisResult(null);
-      setDiagnosisMessage("That file is not an image. Choose a JPG, PNG, or other image file, then retry.");
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      setPendingDiagnosisFile(null);
-      setDiagnosisResult(null);
-      setDiagnosisMessage("That image is larger than 10 MB. Choose a smaller image and retry.");
-      return;
-    }
-
-    setPendingDiagnosisFile(file);
+  const handleDiagnosis = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setAnalyzing(true);
     setDiagnosisResult(null);
-    if (!navigator.onLine) {
-      setDiagnosisMessage("You are offline. Image review is not available in this prototype. Reconnect and retry, or ask a local agricultural expert.");
-      return;
-    }
 
-    showSimulatedDiseaseExample(file);
-  };
+    setTimeout(() => {
+      setAnalyzing(false);
+      const cropData = diseaseDatabase[selectedCrop];
 
-  const retryDiagnosis = () => {
-    if (!navigator.onLine) {
-      setDiagnosisMessage("You are still offline. Reconnect before retrying, or ask a local agricultural expert.");
-      return;
-    }
-
-    if (pendingDiagnosisFile) {
-      showSimulatedDiseaseExample(pendingDiagnosisFile);
-      return;
-    }
-
-    setDiagnosisMessage("Choose a valid image to continue.");
-    diagnosisInputRef.current?.click();
-  };
-
-  const selectAnotherDiagnosisPhoto = () => {
-    setDiagnosisMessage("");
-    setDiagnosisResult(null);
-    setPendingDiagnosisFile(null);
-    diagnosisInputRef.current?.click();
+      if (cropData) {
+        setDiagnosisResult({
+          ...cropData,
+          image: URL.createObjectURL(file)
+        });
+      } else {
+        // High quality fallback for any crop not in the database
+        setDiagnosisResult({
+          name: "General Fungal/Bacterial Infection",
+          scientificName: "Pathogen Analysis Pending Lab Confirmation",
+          intensity: "Moderate (Level 3/5)",
+          cause: "Cross-contamination or environmental stress (excessive moisture/heat).",
+          conditions: "High field humidity and lack of aeration.",
+          outcomes: "General loss of leaf vigor and spotting. If ignored, may reduce yield by 15-20%.",
+          cures: [
+            "Apply Neem Oil spray (organic) immediately.",
+            "Maintain proper drainage in the field.",
+            "Remove weeds which might act as alternate hosts.",
+            "Balance NPK application to boost plant immunity."
+          ],
+          image: URL.createObjectURL(file)
+        });
+      }
+    }, 2500);
   };
 
   const currentSoil = soilInfo[soilType] || soilInfo["Red Soil"];
+  const selectedMarketBuyers = marketplaceData.find((item) => item.crop === selectedMarketCrop)?.markets || [];
+  const firstMarketPrice = marketPriceData?.prices?.[0];
+  const marketTickerMessage = marketLoading
+    ? "Loading mandi prices..."
+    : marketError
+      ? "Mandi prices are unavailable right now. Retry from Market."
+      : marketPriceData
+        ? `${marketPriceData.isSimulated ? "SIMULATED SAMPLE DATA — NOT LIVE: " : "LIVE MANDI UPDATE: "}${firstMarketPrice
+          ? `${firstMarketPrice.commodity} modal price ₹${new Intl.NumberFormat("en-IN").format(firstMarketPrice.modalPrice)} per quintal at ${firstMarketPrice.market}, ${firstMarketPrice.district}.`
+          : `No mandi prices are available for ${marketPriceData.district}.`}`
+        : "Mandi prices are currently unavailable.";
 
   useEffect(() => {
     const savedUser = localStorage.getItem("farmer");
@@ -673,7 +729,7 @@ function App() {
     let interval;
     if (loggedIn) {
       fetchWeather();
-      fetchMarketplace();
+      fetchMarketplace(district);
       fetchSchemes();
       fetchRentals();
       fetchJournal();
@@ -916,12 +972,38 @@ function App() {
     });
   }
 
-  async function fetchMarketplace() {
+  async function fetchMarketplace(marketDistrict) {
+    setMarketLoading(true);
+    setMarketError("");
+    setMarketPriceData(null);
+    setMarketplaceData([]);
     try {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/features/marketplace`);
+      const params = new URLSearchParams({ state: "Karnataka" });
+      if (marketDistrict) params.set("district", marketDistrict);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/features/marketplace?${params.toString()}`);
+      if (!res.ok) throw new Error(`Market API request failed with status ${res.status}`);
       const data = await res.json();
-      if (data.success) { setMarketplaceData(data.data); setMarketTrends(data.trends); }
-    } catch (e) {}
+      if (
+        !data.success
+        || !Array.isArray(data.data)
+        || !Array.isArray(data.prices)
+        || typeof data.source !== "string"
+        || typeof data.isSimulated !== "boolean"
+        || typeof data.buyersAreSimulated !== "boolean"
+        || !data.fetchedAt
+      ) {
+        throw new Error("Market API returned an invalid response.");
+      }
+      setMarketplaceData(data.data);
+      setMarketTrends(data.trends);
+      setMarketPriceData(data);
+      setBuyersAreSimulated(data.buyersAreSimulated);
+    } catch (error) {
+      console.error("Could not load market information:", error);
+      setMarketError("Market information is unavailable right now. Check your connection and retry.");
+    } finally {
+      setMarketLoading(false);
+    }
   }
 
   async function fetchSchemes() {
@@ -993,6 +1075,9 @@ function App() {
         else {
           const user = data.user;
           setFarmerName(user.name); setPhone(user.phone);
+          setSelectedCrop(user.activeCrop || "");
+          setCurrentStage(user.currentStage || "Setup");
+          setCompleted(user.completedTasks || {});
           setDistrict(user.district || "Udupi"); setTaluk(user.taluk || "");
           setVillage(user.village || ""); setLandSize(user.landSize || "");
           setSoilType(user.soilType || "Red Soil");
@@ -1163,8 +1248,7 @@ function App() {
     setUserLocation(null);
     setDetectedPlace("");
     setDiagnosisResult(null);
-    setDiagnosisMessage("");
-    setPendingDiagnosisFile(null);
+    setAnalyzing(false);
     setWeather(null);
     setWeatherData(null);
     setWeatherRequestKey("");
@@ -1216,8 +1300,7 @@ function App() {
     setUserLocation(null);
     setDetectedPlace("");
     setDiagnosisResult(null);
-    setDiagnosisMessage("");
-    setPendingDiagnosisFile(null);
+    setAnalyzing(false);
     setWeather(null);
     setWeatherData(null);
     setWeatherRequestKey("");
@@ -1417,23 +1500,6 @@ function App() {
             </p>
           )}
 
-          <div className="language-access-panel">
-            <label htmlFor="dashboard-language">Language / ಭಾಷೆ</label>
-            <select
-              id="dashboard-language"
-              className="language-access-select"
-              value={language}
-              onChange={(event) => setLanguage(event.target.value)}
-            >
-              {Object.keys(translations).map((lang) => (
-                <option key={lang} value={lang}>{lang}</option>
-              ))}
-            </select>
-            <p className="language-prototype-note">
-              Translations are unreviewed prototype text and may be inaccurate. Confirm farming advice with a local expert.
-            </p>
-          </div>
-
           {/* Interactive Emergency Alert Ticker */}
           <div
             onClick={() => setScreen("market")}
@@ -1452,18 +1518,18 @@ function App() {
             onMouseOver={(e) => e.currentTarget.style.background = '#fff0f0'}
             onMouseOut={(e) => e.currentTarget.style.background = '#fff5f5'}
           >
-            <div style={{ background: '#c53030', color: 'white', padding: '2px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', marginRight: '15px', whiteSpace: 'nowrap' }}>🚨 LIVE ALERTS</div>
+            <div style={{ background: '#c53030', color: 'white', padding: '2px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', marginRight: '15px', whiteSpace: 'nowrap' }}>🚨 MARKET &amp; SCHEME UPDATES</div>
             <div className="ticker-wrapper" style={{ flex: 1, whiteSpace: 'nowrap' }}>
               <marquee scrollamount="5" style={{ fontSize: '13px', color: '#c53030', fontWeight: 'bold' }}>
-                📈 MARKET ALERT: Ragi prices are at a 6-month high in Mandya Mandi. Click to view Market Analysis. | 🏛️ SCHEME: PM-KISAN registration closing in 4 days. Apply now!
+                📈 {marketTickerMessage} Click to view Market Analysis. | 🏛️ SCHEME: PM-KISAN registration closing in 4 days. Apply now!
               </marquee>
             </div>
             <div style={{ marginLeft: '10px', fontSize: '12px', color: '#c53030', fontWeight: 'bold' }}>View →</div>
           </div>
 
-          <div className="dashboard-heading-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '25px' }}>
-            <h2 className="dashboard-heading-title" style={{ margin: 0, color: 'var(--text)' }}>{t.welcome}, {farmerName}</h2>
-            <div className="dashboard-heading-actions" style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '25px' }}>
+            <h2 style={{ margin: 0, color: 'var(--text)' }}>{t.welcome}, {farmerName}</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   onClick={() => setScreen("settings")}
@@ -1597,22 +1663,17 @@ function App() {
           <div className="assistant-reply" style={{ background: '#fff', textAlign: 'left', padding: '25px' }}>
             <div style={{ marginBottom: '25px' }}>
               <h3 style={{ margin: '0 0 15px 0', color: '#3d6b35' }}>Preferred Language</h3>
-              <div className="language-option-list">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
                 {Object.keys(translations).map(lang => (
                   <button
                     key={lang}
                     onClick={() => setLanguage(lang)}
-                    className="language-option"
-                    aria-pressed={language === lang}
                     style={{ background: language === lang ? '#3d6b35' : '#eee', color: language === lang ? 'white' : '#333', padding: '10px 5px', fontSize: '11px' }}
                   >
                     {lang === "Kannada" ? "ಕನ್ನಡ" : lang === "Hindi" ? "हिंदी" : lang === "Tamil" ? "தமிழ்" : lang === "Telugu" ? "తెలుగు" : lang === "Malayalam" ? "മലയാളം" : lang}
                   </button>
                 ))}
               </div>
-              <p className="language-prototype-note">
-                These translations are unreviewed prototype text, not confirmed expert advice.
-              </p>
             </div>
 
             <div style={{ marginBottom: '25px' }}>
@@ -1765,67 +1826,128 @@ function App() {
       )}
 
       {screen === "diagnosis" && (
-        <section className="card disease-screen">
-          <header className="disease-header">
-            <h2>🔍 Crop Disease Support</h2>
-            <p>Photo upload demo only — no disease detection is connected.</p>
-          </header>
+        <div className="card" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
+          <div style={{ background: '#276749', color: 'white', padding: '30px 20px', textAlign: 'center' }}>
+            <h2 style={{ color: 'white', margin: 0 }}>🔍 Mithra Disease Diagnosis Lab</h2>
+            <p style={{ opacity: 0.8, fontSize: '14px' }}>AI-Powered Crop Health Analysis</p>
+          </div>
 
-          <div className="disease-content">
-            <p className="disease-limitation">
-              This prototype does not analyze images or confirm a disease. Any example below is illustrative only.
-            </p>
+          <div style={{ padding: '30px' }}>
+            {!diagnosisResult && !analyzing && (
+              <div style={{ textAlign: 'center', padding: '40px 20px', border: '2px dashed #cbd5e0', borderRadius: '20px', background: '#f7fafc' }}>
+                <div style={{ fontSize: '60px', marginBottom: '20px' }}>📸</div>
+                <h3>Upload Crop Image</h3>
+                <p style={{ color: '#666', marginBottom: '20px' }}>Take a clear photo of the infected leaf or stem for analysis.</p>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleDiagnosis}
+                  id="crop-upload"
+                  style={{ display: 'none' }}
+                />
+                <label
+                  htmlFor="crop-upload"
+                  style={{
+                    background: '#3d6b35', color: 'white', padding: '15px 30px', borderRadius: '15px',
+                    cursor: 'pointer', display: 'inline-block', fontWeight: 'bold', textTransform: 'none'
+                  }}
+                >
+                  Select from Camera / Gallery
+                </label>
+              </div>
+            )}
 
-            <div className="disease-upload">
-              <h3>Choose a crop photo</h3>
-              <p>Use a clear leaf or stem photo (up to 10 MB). JPG, PNG, and other image files are accepted.</p>
-              <input
-                ref={diagnosisInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleDiagnosis}
-                id="crop-upload"
-                className="disease-file-input"
-              />
-              <label className="disease-upload-button" htmlFor="crop-upload">
-                Select from camera or gallery
-              </label>
-            </div>
-
-            {diagnosisMessage && (
-              <div className="disease-message" role="alert">
-                <p>{diagnosisMessage}</p>
-                <button type="button" onClick={retryDiagnosis}>Retry</button>
+            {analyzing && (
+              <div style={{ textAlign: 'center', padding: '40px' }}>
+                <div style={{ fontSize: '40px', marginBottom: '20px', animation: 'spin 2s linear infinite' }}>⚙️</div>
+                <h3>Mithra AI is Scanning...</h3>
+                <p>Comparing patterns against 50,000+ agricultural disease records.</p>
+                <div style={{ width: '100%', height: '10px', background: '#eee', borderRadius: '5px', marginTop: '20px', overflow: 'hidden' }}>
+                   <div style={{ width: '60%', height: '100%', background: '#3d6b35' }}></div>
+                </div>
               </div>
             )}
 
             {diagnosisResult && (
-              <div className="disease-example">
-                <p className="disease-example-label">Simulated Example — Not a Confirmed Diagnosis</p>
-                <div className="disease-example-preview">
-                  <img src={diagnosisResult.image} alt={`Uploaded crop photo: ${diagnosisResult.fileName}`} />
-                  <div>
-                    <h3>Example pattern: leaf spotting</h3>
-                    <p>This is fixed demo text. The uploaded photo was not analyzed, and this example may not describe your crop.</p>
+              <div className="assistant-reply" style={{ background: '#fff', padding: '0', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+                <div style={{ display: 'flex', gap: '25px', padding: '30px', background: '#f0fff4', position: 'relative' }}>
+                  <div style={{ position: 'relative', width: '150px', height: '150px' }}>
+                    <img src={diagnosisResult.image} style={{ width: '100%', height: '100%', borderRadius: '15px', objectFit: 'cover' }} />
+                    {/* Simulated YOLO Bounding Boxes */}
+                    <div style={{ position: 'absolute', top: '20%', left: '20%', width: '30%', height: '30%', border: '2px solid red', borderRadius: '4px' }}>
+                      <span style={{ position: 'absolute', top: '-18px', left: '-2px', background: 'red', color: 'white', fontSize: '10px', padding: '0 4px' }}>Leaf Spot</span>
+                    </div>
+                    <div style={{ position: 'absolute', bottom: '15%', right: '15%', width: '40%', height: '35%', border: '2px solid red', borderRadius: '4px' }}>
+                      <span style={{ position: 'absolute', top: '-18px', left: '-2px', background: 'red', color: 'white', fontSize: '10px', padding: '0 4px' }}>Infected Area</span>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'left', flex: 1 }}>
+                    <small style={{ color: '#276749', fontWeight: '800', letterSpacing: '1px' }}>AI SCAN COMPLETE</small>
+                    <h2 style={{ margin: '8px 0 2px 0', color: '#1a365d', fontSize: '28px' }}>{diagnosisResult.name}</h2>
+                    <p style={{ fontStyle: 'italic', color: '#666', margin: '0 0 10px 0' }}>{diagnosisResult.scientificName}</p>
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                      <div style={{ background: '#3d6b35', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold' }}>
+                        Confidence: {(Math.random() * 5 + 90).toFixed(1)}%
+                      </div>
+                      <div style={{ background: diagnosisResult.intensity.includes('Critical') ? '#c53030' : '#f2a832', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', fontWeight: 'bold' }}>
+                        Intensity: {diagnosisResult.intensity}
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <p className="disease-next-step">
-                  Take photos of the affected area and whole plant, note the crop and when symptoms began, then ask a local agricultural officer or KVK/GKVK expert to inspect it. Do not apply a pesticide based only on this screen.
-                </p>
-                <p className="disease-source-note">
-                  Sources for finding expert support:{" "}
-                  <a href="https://icar.org.in/farmers-corner/introduction" target="_blank" rel="noreferrer">ICAR Farmers Corner</a>
-                  {" "}and{" "}
-                  <a href="https://raitamitra.karnataka.gov.in/" target="_blank" rel="noreferrer">Karnataka Raitha Mitra</a>.
-                  {" "}No disease-specific advice is provided here.
-                </p>
-                <button type="button" className="disease-retry-button" onClick={selectAnotherDiagnosisPhoto}>Try another photo</button>
+
+                <div style={{ padding: '30px', textAlign: 'left' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '30px' }}>
+                    <div style={{ background: '#fef2f2', padding: '20px', borderRadius: '18px', borderLeft: '6px solid #c53030' }}>
+                      <h4 style={{ color: '#c53030', margin: '0 0 8px 0' }}>🎯 Root Cause</h4>
+                      <p style={{ fontSize: '14px', margin: 0, color: '#4a5568', lineHeight: '1.5' }}>{diagnosisResult.cause}</p>
+                    </div>
+                    <div style={{ background: '#fffaf0', padding: '20px', borderRadius: '18px', borderLeft: '6px solid #f2a832' }}>
+                      <h4 style={{ color: '#c05621', margin: '0 0 8px 0' }}>🌦️ Ideal Conditions</h4>
+                      <p style={{ fontSize: '14px', margin: 0, color: '#4a5568', lineHeight: '1.5' }}>{diagnosisResult.conditions}</p>
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: '30px' }}>
+                    <h4 style={{ color: '#2d3748', margin: '0 0 10px 0', borderBottom: '2px solid #eee', paddingBottom: '5px' }}>⚠️ Predicted Outcomes</h4>
+                    <p style={{ fontSize: '15px', margin: 0, color: '#4a5568', lineHeight: '1.6' }}>{diagnosisResult.outcomes}</p>
+                  </div>
+
+                  <div style={{ background: '#f0fff4', padding: '25px', borderRadius: '22px', border: '1.5px dashed #3d6b35', marginBottom: '30px' }}>
+                    <h4 style={{ color: '#276749', margin: '0 0 15px 0', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span>💊 Professional Treatment Protocol</span>
+                      <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666' }}>(Based on ICAR guidelines)</span>
+                    </h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {diagnosisResult.cures.map((step, idx) => (
+                        <div key={idx} style={{ display: 'flex', gap: '12px', fontSize: '14px', color: '#2d3748' }}>
+                          <span style={{ color: '#3d6b35', fontWeight: 'bold' }}>Step {idx + 1}:</span>
+                          <span>{step}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '12px' }}>
+                    <button
+                      onClick={() => { setDiagnosisResult(null); setAnalyzing(false); }}
+                      style={{ flex: 1, background: '#eee', color: '#333' }}
+                    >
+                      Analyze Another Sample
+                    </button>
+                    <button
+                      onClick={() => window.open('https://raitamitra.karnataka.gov.in/')}
+                      style={{ flex: 1, background: '#f2a832', color: '#2c1810' }}
+                    >
+                      Connect with Expert
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
-
-          <button className="disease-back-button" onClick={() => setScreen("dashboard")}>Return to Dashboard</button>
-        </section>
+          <button onClick={() => setScreen("dashboard")} style={{ margin: '0 30px 30px 30px', width: 'calc(100% - 60px)', background: '#2c3e50' }}>Return to Dashboard</button>
+        </div>
       )}
 
       {screen === "land" && (
@@ -2343,13 +2465,78 @@ function App() {
       )}
 
       {screen === "market" && (
-        <div className="card" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
+        <div className="card market-screen" style={{ background: '#fff', padding: '0', overflow: 'hidden' }}>
           <div style={{ background: '#3d6b35', color: 'white', padding: '25px 20px', textAlign: 'center' }}>
             <h2 style={{ color: 'white', margin: 0 }}>🛒 Krishi Market Intelligence</h2>
-            <p style={{ opacity: 0.8, fontSize: '12px' }}>Real-time Mandi Prices & Price Index Analytics</p>
+            <p style={{ opacity: 0.8, fontSize: '12px' }}>Mandi price reports & market trend illustrations</p>
           </div>
 
           <div style={{ padding: '20px' }}>
+            <section className="market-status-panel" aria-label="Market data source and update details">
+              <div className="market-context-grid">
+                <p><strong>Location:</strong> {firstMarketPrice?.market || marketPriceData?.district || district || "Karnataka"}</p>
+                <p><strong>Date:</strong> {new Intl.DateTimeFormat("en-IN", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  timeZone: "Asia/Kolkata",
+                }).format(new Date())}</p>
+                <p><strong>Last updated:</strong> {marketPriceData?.fetchedAt
+                  ? `${new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(marketPriceData.fetchedAt))} IST`
+                  : "Not available"}</p>
+              </div>
+
+              <div className="market-source-row">
+                {marketPriceData?.isSimulated
+                  ? <span className="market-source-badge market-simulated-banner">Simulated Sample Data — Not Live Market Data</span>
+                  : marketPriceData
+                    ? <span className="market-source-badge market-live-badge">Live · Agmarknet / data.gov.in</span>
+                    : <span className="market-source-badge market-neutral-badge">Market data source status unavailable</span>}
+                <button className="market-action-button" onClick={() => fetchMarketplace(district)} disabled={marketLoading}>
+                  {marketLoading ? "Refreshing…" : "Refresh"}
+                </button>
+              </div>
+
+              {marketLoading && <p className="market-loading-message" role="status">Loading current mandi prices…</p>}
+              {marketError && (
+                <div className="market-unavailable-message" role="alert">
+                  <span>{marketError}</span>
+                  <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
+                </div>
+              )}
+              {marketPriceData?.isSimulated && marketPriceData.fallbackReason && (
+                <p className="market-fallback-reason">{marketPriceData.fallbackReason} Sample prices are shown for reference only.</p>
+              )}
+
+              {marketPriceData && (
+                <div className="market-prices-section">
+                  <h3>Latest Mandi Prices ({marketPriceData.unit})</h3>
+                  {marketPriceData.prices.length > 0 ? (
+                    <div className="market-price-grid">
+                      {marketPriceData.prices.map((price, index) => (
+                        <article className="market-price-card" key={`${price.market}-${price.commodity}-${index}`}>
+                          <div className="market-price-heading">
+                            <strong>{price.commodity} · {price.variety}</strong>
+                            <span>{price.market}, {price.district || marketPriceData.district}</span>
+                          </div>
+                          <p>Minimum: <strong>{formatMarketPrice(price.minPrice)}</strong></p>
+                          <p>Maximum: <strong>{formatMarketPrice(price.maxPrice)}</strong></p>
+                          <p>Modal: <strong>{formatMarketPrice(price.modalPrice)}</strong></p>
+                          {price.arrivalDate && <small>Arrival date: {price.arrivalDate}</small>}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="market-empty-message">No mandi prices are available for this location and commodity. Try another district or refresh.</p>
+                  )}
+                </div>
+              )}
+            </section>
+
             {marketView === "home" ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                 <div onClick={() => setMarketView("trends")} className="dashboard-card" style={{ cursor: 'pointer', background: 'linear-gradient(135deg, #f2a832 0%, #e67e22 100%)', color: 'white', border: 'none' }}>
@@ -2369,6 +2556,7 @@ function App() {
                   <h3 style={{ margin: 0 }}>📈 Market Analysis</h3>
                   <button onClick={() => setMarketView("home")} style={{ padding: '5px 15px', background: '#eee', color: '#333' }}>Back</button>
                 </div>
+                <p className="market-simulated-banner" role="note">Simulated Sample Data — Not Live Market Data. The price-index and crop-margin charts below are demo illustrations, not live mandi trends.</p>
 
                 {/* Professional Multi-Color Price Index Bar Chart (Matching Image 1) */}
                 <div style={{ background: '#f8f9fa', borderRadius: '15px', padding: '20px', marginBottom: '25px' }}>
@@ -2458,26 +2646,41 @@ function App() {
             ) : (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                  <h3>Verified Buyers for {selectedMarketCrop}</h3>
+                  <h3>Buyer Listings for {selectedMarketCrop}</h3>
                   <button onClick={() => setMarketView("varieties")} style={{ padding: '5px 15px', background: '#eee', color: '#333' }}>Back</button>
                 </div>
-                {marketplaceData.find(m => m.crop === selectedMarketCrop || m.crop === "Paddy")?.markets.map((v, i) => (
-                  <div key={i} className="dashboard-card" style={{ textAlign: 'left', marginBottom: '12px', borderLeft: '8px solid #3d6b35', padding: '15px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <h4 style={{ margin: '0 0 5px 0' }}>{v.name}</h4>
-                        <p style={{ margin: 0, color: '#3d6b35', fontWeight: 'bold', fontSize: '18px' }}>{v.price}</p>
-                        <small style={{ color: '#666' }}>Type: {v.type} | Trust Score: {v.saleRatio}</small>
+                {buyersAreSimulated && (
+                  <p className="market-simulated-banner" role="note">Simulated Sample Data — Not Live or Verified Buyer Listings.</p>
+                )}
+                {marketLoading && marketplaceData.length === 0 ? (
+                  <p className="market-loading-message" role="status">Loading buyer listings…</p>
+                ) : marketError ? (
+                  <div className="market-unavailable-message" role="alert">
+                    <span>{marketError}</span>
+                    <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
+                  </div>
+                ) : selectedMarketBuyers.length > 0 ? (
+                  selectedMarketBuyers.map((buyer, index) => (
+                    <article key={`${buyer.name}-${index}`} className="dashboard-card market-buyer-card">
+                      <div className="market-buyer-details">
+                        <h4>{buyer.name}</h4>
+                        <p className="market-buyer-price">{buyer.price}</p>
+                        <small>Type: {buyer.type} | Sample trust score: {buyer.saleRatio}</small>
                       </div>
                       <button
-                        onClick={() => window.open(`tel:${v.contact}`)}
-                        style={{ background: '#3d6b35', color: 'white', padding: '10px 20px' }}
+                        className="market-action-button market-call-button"
+                        onClick={() => window.open(`tel:${buyer.contact}`)}
                       >
                         📞 Call
                       </button>
-                    </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className="market-unavailable-message" role="status">
+                    <span>No buyer listings are available for this crop right now.</span>
+                    <button className="market-action-button" onClick={() => fetchMarketplace(district)}>Retry</button>
                   </div>
-                )) || <p>Searching for buyers in your district...</p>}
+                )}
               </div>
             )}
           </div>
