@@ -7,8 +7,9 @@ Krishi Mithra is a React/Vite farming workspace for Karnataka. The redesigned in
 1. Install the frontend dependencies with `npm install`.
 2. Install the backend dependencies with `cd backend` then `npm install`.
 3. Configure the backend using `backend/.env.example` as a reference. Set the MongoDB URI and JWT secret; AI and data.gov.in keys are optional.
-4. Start the backend with `npm start` from `backend/`.
-5. In another terminal, run `npm run dev` from the repository root. Vite proxies `/api` to `http://127.0.0.1:5000`.
+4. Run `npm run dev` from the repository root. It starts the backend in watch mode, waits for its health endpoint, then starts Vite. Keep this terminal open while using the app.
+
+The backend must connect to MongoDB before the frontend starts. Startup errors are shown in the terminal instead of leaving the frontend proxy to return 502s. To run only the frontend, use `npm run dev:web`; to run the backend separately, use `npm run dev --prefix backend`. Vite proxies `/api` to `http://127.0.0.1:5000`.
 
 Set `VITE_API_BASE_URL` when the API is hosted somewhere other than the default local proxy or production API.
 
