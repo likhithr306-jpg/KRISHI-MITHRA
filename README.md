@@ -1,17 +1,28 @@
-# React + Vite
+# Krishi Mithra
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Krishi Mithra is a React/Vite farming workspace for Karnataka. The redesigned interface includes a dashboard, live weather, crop planning, a field journal, mandi prices, equipment-rental estimates, government scheme references, soil and disease guides, finance tools, and Mithra chat.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install the frontend dependencies with `npm install`.
+2. Install the backend dependencies with `cd backend` then `npm install`.
+3. Configure the backend using `backend/.env.example` as a reference. Set the MongoDB URI and JWT secret; AI and data.gov.in keys are optional.
+4. Start the backend with `npm start` from `backend/`.
+5. In another terminal, run `npm run dev` from the repository root. Vite proxies `/api` to `http://127.0.0.1:5000`.
 
-## React Compiler
+Set `VITE_API_BASE_URL` when the API is hosted somewhere other than the default local proxy or production API.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Data behavior
 
-## Expanding the ESLint configuration
+- Guest/demo edits are stored separately in the current browser.
+- Signed-in farm progress and journal entries use the authenticated API; local preferences are isolated per account.
+- Weather is fetched from Open-Meteo. Mandi prices use the backend market endpoint and identify simulated fallback data when a live data.gov.in key is unavailable.
+- Buyer contacts, rental inventory, disease guides, and scheme summaries are reference/sample content. Confirm details with official sources before acting.
+- Mithra chat requires a configured AI provider. Guest mode uses clearly labeled sample replies.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Checks
 
+- `npm run lint`
+- `npm run build`
+- `npm test`
+- `npm test --prefix backend`
