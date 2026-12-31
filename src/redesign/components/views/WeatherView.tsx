@@ -26,7 +26,6 @@ import {
   fetchLiveWeather,
   getSkyGradient,
 } from '../../utils/weather';
-import { apiRequest } from '../../services/api';
 import {
   SunArcGraphic,
   WeatherBackdropEffects,
@@ -133,30 +132,12 @@ export default function WeatherView({
 
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
+      ({ coords }) => {
         const nextLocation: CurrentLocation = {
           latitude: coords.latitude,
           longitude: coords.longitude,
           name: isKn ? 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳ' : 'Current location',
         };
-        try {
-          const params = new URLSearchParams({
-            lat: String(coords.latitude),
-            lon: String(coords.longitude),
-          });
-          const result = await apiRequest<{ district?: string; state?: string }>(
-            `/features/location/geo?${params.toString()}`
-          );
-          if (result.district) {
-            nextLocation.name = result.state
-              ? `${result.district}, ${result.state}`
-              : result.district;
-          }
-        } catch (error) {
-          setLocationNotice(isKn
-            ? `ಸ್ಥಳ ಪತ್ತೆಯಾಗಿದೆ; ಸ್ಥಳದ ಹೆಸರನ್ನು ಪಡೆಯಲಾಗಲಿಲ್ಲ: ${(error as Error).message}`
-            : `Location detected; place name could not be resolved: ${(error as Error).message}`);
-        }
         setCurrentLocation(nextLocation);
         setSkyMode('live');
         setLocating(false);
