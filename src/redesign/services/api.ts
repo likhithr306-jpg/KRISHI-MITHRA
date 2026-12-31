@@ -21,17 +21,37 @@ export async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const payload = await response.json().catch(() => ({})) as {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error('Request timed out after 12 seconds.');
+    }
+    throw error;
+  }
+
+  let payload: {
     message?: string;
     error?: string;
   } & T;
+  try {
+    payload = await response.json() as typeof payload;
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Request failed (HTTP ${response.status}).`);
+    }
+    throw new Error('The server returned an invalid response.');
+  }
+
   if (!response.ok) {
-    throw new Error(payload.message || payload.error || `Request failed (${response.status}).`);
+    const message = payload.message || payload.error || 'Request failed.';
+    throw new Error(`${message} (HTTP ${response.status}).`);
   }
   return payload;
 }
