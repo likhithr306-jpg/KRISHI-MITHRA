@@ -26,6 +26,7 @@ import {
   fetchLiveWeather,
   getSkyGradient,
 } from '../../utils/weather';
+import { findNearestDistrict } from '../../utils/location';
 import {
   SunArcGraphic,
   WeatherBackdropEffects,
@@ -133,11 +134,26 @@ export default function WeatherView({
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        const matchedDistrict = findNearestDistrict(coords.latitude, coords.longitude);
         const nextLocation: CurrentLocation = {
           latitude: coords.latitude,
           longitude: coords.longitude,
-          name: isKn ? 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳ' : 'Current location',
+          name: matchedDistrict
+            ? isKn
+              ? `${matchedDistrict.nameKn} · GPS`
+              : `${matchedDistrict.name} · GPS`
+            : isKn ? 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳ' : 'Current location',
         };
+        if (matchedDistrict) {
+          onChangeDistrict(matchedDistrict.id);
+          setLocationNotice(isKn
+            ? `GPS ಮೂಲಕ ಅಂದಾಜು ಜಿಲ್ಲೆ: ${matchedDistrict.nameKn}.`
+            : `GPS matched ${matchedDistrict.name} (approximate); district selection updated.`);
+        } else {
+          setLocationNotice(isKn
+            ? 'ಹವಾಮಾನಕ್ಕೆ GPS ಬಳಸಲಾಗುತ್ತಿದೆ; ಬೆಂಬಲಿತ ಜಿಲ್ಲೆ ಹೊಂದಿಕೆಯಾಗಲಿಲ್ಲ. ಆಯ್ದ ಜಿಲ್ಲೆ ಹಾಗೆಯೇ ಉಳಿದಿದೆ.'
+            : 'Weather is using GPS, but no supported district matched; the selected district remains unchanged.');
+        }
         setCurrentLocation(nextLocation);
         setSkyMode('live');
         setLocating(false);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, MapPin, PlayCircle } from 'lucide-react';
 import { DISTRICTS, IMAGES } from '../data/krishiData';
+import { findNearestDistrict } from '../utils/location';
 import SafeImage from './SafeImage';
 
 export interface RegistrationDetails {
@@ -14,28 +15,6 @@ export interface RegistrationDetails {
   village: string;
   soilType: string;
   landSize: string;
-}
-
-function findNearestDistrict(latitude: number, longitude: number) {
-  const toRadians = (degrees: number) => degrees * Math.PI / 180;
-  const nearest = DISTRICTS.reduce<{
-    district: typeof DISTRICTS[number];
-    distanceKm: number;
-  }>((closest, district) => {
-    const lat1 = toRadians(latitude);
-    const lat2 = toRadians(district.lat);
-    const latitudeDelta = lat2 - lat1;
-    const longitudeDelta = toRadians(district.lon - longitude);
-    const haversine = Math.sin(latitudeDelta / 2) ** 2
-      + Math.cos(lat1) * Math.cos(lat2) * Math.sin(longitudeDelta / 2) ** 2;
-    const distanceKm = 6371 * 2 * Math.atan2(
-      Math.sqrt(haversine),
-      Math.sqrt(1 - haversine)
-    );
-    return distanceKm < closest.distanceKm ? { district, distanceKm } : closest;
-  }, { district: DISTRICTS[0], distanceKm: Infinity });
-
-  return nearest.distanceKm <= 100 ? nearest.district : null;
 }
 
 interface AuthViewProps {
