@@ -23,10 +23,11 @@ import {
   applyPreviewMood,
   buildFarmActionCues,
   buildWeatherSpeechText,
-  fetchLiveWeather,
+  formatClockLabel,
   getSkyGradient,
 } from '../../utils/weather';
 import { findNearestDistrict } from '../../utils/location';
+import { fetchWeatherWithObservation } from '../../services/weather';
 import {
   SunArcGraphic,
   WeatherBackdropEffects,
@@ -81,7 +82,7 @@ export default function WeatherView({
     const coordinates = currentLocation
       ? { ...currentLocation }
       : undefined;
-    const data = await fetchLiveWeather(district, language, coordinates);
+    const data = await fetchWeatherWithObservation(district, language, coordinates);
     if (requestId !== weatherRequestRef.current) return;
     setBaseWeather(data);
     setLoading(false);
@@ -305,9 +306,11 @@ export default function WeatherView({
               <p className="mt-3 text-xs text-white/80">
                 {isDemo && skyMode !== 'live'
                   ? 'Preview sky mode — switch back to Live Sky for real district weather'
-                  : weather?.source === 'live'
-                    ? `Live · Open-Meteo · Updated ${weather.updatedAt}`
-                    : 'Offline estimate · Check connection for live readings'}
+                  : weather?.currentObservation
+                    ? `Observed at ${weather.currentObservation.station} · ${weather.currentObservation.distanceKm} km · ${formatClockLabel(weather.currentObservation.observedAt)} · Forecast: Open-Meteo`
+                    : weather?.source === 'live'
+                      ? `Open-Meteo model estimate · Updated ${weather.updatedAt}`
+                      : 'Offline estimate · Check connection for live readings'}
               </p>
             </div>
 

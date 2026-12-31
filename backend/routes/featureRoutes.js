@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const requireAuth = require("../middleware/auth");
 const { createChatHandler } = require("../services/mithra");
+const { findNearestWeatherObservation } = require("../services/weatherObservation");
 
 router.post("/ai/chat", requireAuth, createChatHandler());
 
@@ -83,6 +84,49 @@ router.get("/location/geo", async (req, res) => {
     console.error("Reverse geocoding failed:", error.message);
     return res.status(502).json({
       error: "Unable to identify this location right now. Please try again shortly.",
+    });
+  }
+});
+
+router.get("/weather/observation", async (req, res) => {
+  const coordinates = getCoordinates(req.query.lat, req.query.lon);
+  if (!coordinates) {
+    return res.status(400).json({
+      error: "Valid latitude and longitude are required.",
+    });
+  }
+
+  try {
+    const url = new URL("https://aviationweather.gov/api/data/metar");
+    url.searchParams.set("bbox", [
+      coordinates.lat - 1.5,
+      coordinates.lon - 1.5,
+      coordinates.lat + 1.5,
+      coordinates.lon + 1.5,
+    ].join(","));
+    url.searchParams.set("format", "json");
+    url.searchParams.set("hours", "1");
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) {
+      throw new Error(`Aviation Weather Center responded with HTTP ${response.status}`);
+    }
+
+    const observation = findNearestWeatherObservation(await response.json(), coordinates);
+    if (!observation) {
+      return res.status(404).json({
+        error: "No recent weather station observation was found near this location.",
+      });
+    }
+
+    return res.json({
+      ...observation,
+      source: "Aviation Weather Center METAR",
+    });
+  } catch (error) {
+    console.warn("Nearby weather station observation failed:", error.message);
+    return res.status(503).json({
+      error: "Nearby station observations are temporarily unavailable.",
     });
   }
 });

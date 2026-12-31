@@ -40,6 +40,16 @@ export interface HourlyForecastItem {
   mood: WeatherMood;
 }
 
+export interface WeatherObservation {
+  weatherCode: number;
+  station: string;
+  stationId: string;
+  distanceKm: number;
+  observedAt: string;
+  temperatureC: number | null;
+  source: string;
+}
+
 export interface WeatherSnapshot {
   temperature: number;
   feelsLike: number;
@@ -55,6 +65,7 @@ export interface WeatherSnapshot {
   conditionLabel: string;
   updatedAt: string;
   source: 'live' | 'fallback';
+  currentObservation?: WeatherObservation;
   hourly: HourlyForecastItem[];
   forecast: Array<{
     day: string;

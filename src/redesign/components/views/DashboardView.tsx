@@ -23,9 +23,9 @@ import type {
 } from '../../types';
 import {
   buildWeatherSpeechText,
-  fetchLiveWeather,
   getSkyGradient,
 } from '../../utils/weather';
+import { fetchWeatherWithObservation } from '../../services/weather';
 import SafeImage from '../SafeImage';
 import { CropGrowthGraphic } from '../AgriScenes';
 import FeatureAvatar from '../FeatureAvatar';
@@ -73,7 +73,7 @@ export default function DashboardView({
 
   const loadWeather = useCallback(async () => {
     setLoadingWeather(true);
-    const data = await fetchLiveWeather(district, language);
+    const data = await fetchWeatherWithObservation(district, language);
     setWeather(data);
     setLoadingWeather(false);
   }, [district, language]);
@@ -379,7 +379,9 @@ export default function DashboardView({
             <div>
               <p className="text-xs font-medium text-white/85">
                 {weather?.source === 'live'
-                  ? `Live · Open-Meteo · ${district.name}`
+                  ? weather.currentObservation
+                    ? `METAR observation · ${weather.currentObservation.station} · ${weather.currentObservation.distanceKm} km`
+                    : `Open-Meteo model estimate · ${district.name}`
                   : `Offline estimate · ${district.name}`}
               </p>
               <div className="mt-1 flex items-end gap-3">

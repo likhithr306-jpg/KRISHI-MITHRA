@@ -1,9 +1,18 @@
-import type { DistrictInfo, HourlyForecastItem, Language, WeatherMood, WeatherSnapshot } from '../types';
+import type {
+  DistrictInfo,
+  HourlyForecastItem,
+  Language,
+  WeatherMood,
+  WeatherObservation,
+  WeatherSnapshot,
+} from '../types';
 
 export function weatherCodeLabel(code: number, language: Language = 'en'): string {
   if (language === 'kn') {
     if (code === 0) return 'ಸ್ಪಷ್ಟ ಆಕಾಶ';
-    if (code <= 3) return 'ಭಾಗಶಃ ಮೋಡ';
+    if (code === 1) return 'ಮುಖ್ಯವಾಗಿ ಸ್ಪಷ್ಟ';
+    if (code === 2) return 'ಭಾಗಶಃ ಮೋಡ';
+    if (code === 3) return 'ಮೋಡ ಕವಿದ ಆಕಾಶ';
     if (code <= 48) return 'ಮುಂಜಾನೆ ಮಂಜು';
     if (code <= 67) return 'ಸಣ್ಣ ಮಳೆ';
     if (code <= 82) return 'ಮಳೆ ಸಿಂಚನ';
@@ -11,7 +20,9 @@ export function weatherCodeLabel(code: number, language: Language = 'en'): strin
     return 'ಬದಲಾಗುವ ಹವಾಮಾನ';
   }
   if (code === 0) return 'Clear sky';
-  if (code <= 3) return 'Partly cloudy';
+  if (code === 1) return 'Mainly clear';
+  if (code === 2) return 'Partly cloudy';
+  if (code === 3) return 'Overcast';
   if (code <= 48) return 'Morning mist';
   if (code <= 67) return 'Light to moderate rain';
   if (code <= 82) return 'Rain showers';
@@ -24,8 +35,23 @@ export function codeToMood(code: number, isDay = true): WeatherMood {
   if ((code >= 51 && code <= 82) || (code >= 85 && code <= 86)) return 'rain';
   if (code >= 45 && code <= 48) return 'mist';
   if (!isDay && code <= 3) return 'night';
-  if (code >= 1 && code <= 3) return 'cloudy';
+  if (code >= 2 && code <= 3) return 'cloudy';
   return isDay ? 'sunny' : 'night';
+}
+
+export function applyWeatherObservation(
+  weather: WeatherSnapshot,
+  observation: WeatherObservation,
+  language: Language
+): WeatherSnapshot {
+  return {
+    ...weather,
+    temperature: observation.temperatureC ?? weather.temperature,
+    weatherCode: observation.weatherCode,
+    mood: codeToMood(observation.weatherCode, weather.isDay),
+    conditionLabel: weatherCodeLabel(observation.weatherCode, language),
+    currentObservation: observation,
+  };
 }
 
 export function formatHourLabel(iso: string): string {
