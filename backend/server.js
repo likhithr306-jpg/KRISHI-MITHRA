@@ -3,35 +3,14 @@ const cors = require("cors");
 require("dotenv").config();
 
 const connectDB = require("./config/db");
+const corsOptions = require("./config/cors");
 const authRoutes = require("./routes/authRoutes");
 const featureRoutes = require("./routes/featureRoutes");
 const userRoutes = require("./routes/userRoutes");
 
 const app = express();
 
-const configuredOrigins = (process.env.ALLOWED_ORIGINS || "")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-const defaultDevOrigins = [
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-];
-const allowedOrigins = configuredOrigins.length > 0
-  ? configuredOrigins
-  : (process.env.NODE_ENV === "production" ? [] : defaultDevOrigins);
-
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-      return;
-    }
-    callback(new Error("Origin is not allowed by CORS"));
-  },
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-}));
+app.use(cors(corsOptions));
 app.use(express.json());
 
 app.use("/api/auth", authRoutes);
