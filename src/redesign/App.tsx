@@ -280,18 +280,24 @@ export default function App() {
         setIsDemo(false);
         setState(accountState);
         setPlanStartMode(hasPlan ? 'active' : 'new');
-        setView(hasPlan ? 'dashboard' : 'plan');
-        return apiRequest<{ data: ApiJournalEntry[] }>('/user/journal', { authenticated: true });
-      })
-      .then((result) => {
-        if (active && result) {
-          setState((prev) => ({ ...prev, journal: result.data.map(journalEntryFromApi) }));
-        }
+        void apiRequest<{ data: ApiJournalEntry[] }>('/user/journal', { authenticated: true })
+          .then((result) => {
+            if (active) {
+              setState((prev) => ({ ...prev, journal: result.data.map(journalEntryFromApi) }));
+            }
+          })
+          .catch((error: Error) => {
+            if (active) {
+              setServerNotice(`Could not load your field journal: ${error.message}`);
+            }
+          });
       })
       .catch((error: Error) => {
         if (active) {
-          setAuthError(error.message);
-          setView('auth');
+          window.localStorage.removeItem('token');
+          window.localStorage.removeItem(ACCOUNT_KEY);
+          setIsDemo(true);
+          setAuthError(`Your saved session could not be restored: ${error.message}`);
         }
       });
     return () => {
