@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, MapPin, PlayCircle } from 'lucide-react';
 import { DISTRICTS, IMAGES } from '../data/krishiData';
-import { apiRequest } from '../services/api';
 import SafeImage from './SafeImage';
 
 export interface RegistrationDetails {
@@ -15,6 +14,28 @@ export interface RegistrationDetails {
   village: string;
   soilType: string;
   landSize: string;
+}
+
+function findNearestDistrict(latitude: number, longitude: number) {
+  const toRadians = (degrees: number) => degrees * Math.PI / 180;
+  const nearest = DISTRICTS.reduce<{
+    district: typeof DISTRICTS[number];
+    distanceKm: number;
+  }>((closest, district) => {
+    const lat1 = toRadians(latitude);
+    const lat2 = toRadians(district.lat);
+    const latitudeDelta = lat2 - lat1;
+    const longitudeDelta = toRadians(district.lon - longitude);
+    const haversine = Math.sin(latitudeDelta / 2) ** 2
+      + Math.cos(lat1) * Math.cos(lat2) * Math.sin(longitudeDelta / 2) ** 2;
+    const distanceKm = 6371 * 2 * Math.atan2(
+      Math.sqrt(haversine),
+      Math.sqrt(1 - haversine)
+    );
+    return distanceKm < closest.distanceKm ? { district, distanceKm } : closest;
+  }, { district: DISTRICTS[0], distanceKm: Infinity });
+
+  return nearest.distanceKm <= 100 ? nearest.district : null;
 }
 
 interface AuthViewProps {
@@ -63,46 +84,16 @@ export default function AuthView({
 
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
-        try {
-          const params = new URLSearchParams({
-            lat: String(coords.latitude),
-            lon: String(coords.longitude),
-          });
-          const result = await apiRequest<{ district?: string; state?: string }>(
-            `/features/location/geo?${params.toString()}`
-          );
-          const normalizedName = result.district
-            ?.trim()
-            .toLowerCase()
-            .replace(/\s+district$/, '')
-            .replace(/\s+urban$/, '');
-          const districtAliases: Record<string, string> = {
-            bangalore: 'bengaluru',
-            mysore: 'mysuru',
-          };
-          const districtName = normalizedName ? districtAliases[normalizedName] ?? normalizedName : '';
-          const detectedDistrict = DISTRICTS.find(
-            (district) => district.name.toLowerCase() === districtName
-          );
-          if (!detectedDistrict) {
-            setLocationNotice(
-              result.district
-                ? `${result.district} is not in the supported district list. Please choose your district.`
-                : 'Could not match your location to a supported district. Please choose one.'
-            );
-            return;
-          }
+      ({ coords }) => {
+        const detectedDistrict = findNearestDistrict(coords.latitude, coords.longitude);
+        if (!detectedDistrict) {
+          setLocationNotice('Could not match your location to a supported district. Please choose one.');
+        } else {
           setDistrictId(detectedDistrict.id);
           setTaluk('');
-          setLocationNotice(
-            `Detected ${detectedDistrict.name}${result.state ? `, ${result.state}` : ''}. Confirm or change it if needed.`
-          );
-        } catch (error) {
-          setLocationNotice(`Could not determine your district: ${(error as Error).message}`);
-        } finally {
-          setLocating(false);
+          setLocationNotice(`Approximate location: ${detectedDistrict.name}. Please confirm or change it.`);
         }
+        setLocating(false);
       },
       (error) => {
         setLocationNotice(
